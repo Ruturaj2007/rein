@@ -387,6 +387,7 @@ def cmd_preview(args) -> int:
         host=args.host,
         port=args.port,
         open_browser=not args.no_browser,
+        open_path="/app/" if args.app else "/",
     )
     return 0
 
@@ -813,6 +814,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--no-browser", action="store_true", help="do not open a browser")
+    p.add_argument(
+        "--app",
+        action="store_true",
+        help="open the React app at /app/ instead of the classic page",
+    )
     p.set_defaults(func=cmd_preview)
 
     p = sub.add_parser("undo", help="undo the last edit")

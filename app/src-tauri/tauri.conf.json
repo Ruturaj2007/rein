@@ -1,0 +1,33 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Rein",
+  "version": "0.12.0",
+  "identifier": "com.rein.editor",
+  "build": {
+    "frontendDist": "../../src/rein/app_dist",
+    "devUrl": "http://127.0.0.1:8765/app/"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app", "dmg"],
+    "category": "Video",
+    "shortDescription": "Deterministic, agent-native video editing",
+    "longDescription": "rein is a human-in-the-loop video editor: a deterministic JSON timeline, a queryable index of the footage, and an agent that edits through validated operations it can explain.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "11.0"
+    }
+  }
+}

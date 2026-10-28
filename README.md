@@ -2,7 +2,7 @@
 
 A harness for LLM video editing. The LLM decides *what* to edit; rein owns *how* — deterministic timing, validated timelines, frame-accurate rendering, and an auditable edit history.
 
-v0.3 turns the engine into an editor: an agent loop over the timeline, word- and shot-accurate cut points from the media index, an append-only op log with undo, a live localhost preview, and an MCP server so any MCP client can drive it. v0.4 makes the preview a shared editing surface: drag clips, trim edges, and edit fields in the page, with every human edit validated, attributed, logged, and undoable exactly like the agent's. v0.5 adds the rest of the editorial vocabulary — transcript captions, per-clip speed, a beat grid with `beat:` cut anchors, review notes the agent can read, and an agent you can run from the preview page and approve edit by edit. v0.6 is the mix: fades that dip to black inside a cut, and music that steps back on its own whenever somebody talks. v0.7 is the rough cut: dead air disappears as one undoable edit per track, and v0.8 finishes the job with the filler words the transcript already knows about. v0.9 makes the cut itself editable: cross-dissolves and wipes centred on a join, rendered from handle frames so the timeline keeps its length. v0.10 stacks layers: the first video track is the full-frame bed, every later one is an overlay you can place, resize and fade over it, composited in FFmpeg. v0.11 adds graphics as model state: titles and lower thirds are Remotion compositions with editable props, rendered once per content hash into transparent video and composited above every layer.
+v0.3 turns the engine into an editor: an agent loop over the timeline, word- and shot-accurate cut points from the media index, an append-only op log with undo, a live localhost preview, and an MCP server so any MCP client can drive it. v0.4 makes the preview a shared editing surface: drag clips, trim edges, and edit fields in the page, with every human edit validated, attributed, logged, and undoable exactly like the agent's. v0.5 adds the rest of the editorial vocabulary — transcript captions, per-clip speed, a beat grid with `beat:` cut anchors, review notes the agent can read, and an agent you can run from the preview page and approve edit by edit. v0.6 is the mix: fades that dip to black inside a cut, and music that steps back on its own whenever somebody talks. v0.7 is the rough cut: dead air disappears as one undoable edit per track, and v0.8 finishes the job with the filler words the transcript already knows about. v0.9 makes the cut itself editable: cross-dissolves and wipes centred on a join, rendered from handle frames so the timeline keeps its length. v0.10 stacks layers: the first video track is the full-frame bed, every later one is an overlay you can place, resize and fade over it, composited in FFmpeg. v0.11 adds graphics as model state: titles and lower thirds are Remotion compositions with editable props, rendered once per content hash into transparent video and composited above every layer. v0.12 brings the editor out of the browser tab: a React app served by the same preview server, a live Remotion Player for graphic clips, and a Tauri macOS shell that owns the server lifecycle.
 
 ## Install
 
@@ -20,6 +20,26 @@ cd graphics && npm install
 ```
 
 Remotion renders the first appearance of each title or lower third; every later render of the same composition, props, duration, fps and canvas is served from the content-addressed cache. A project with no graphics clips needs neither Node nor Chrome.
+
+The editor app is a React + Vite frontend in `app/`. The preview server serves its build at `/app/`, same origin as the API and the proxy video, so there is no CORS layer. The build is committed under `src/rein/app_dist/`; to rebuild after changing `app/src`:
+
+```
+cd app && npm install && npm run build
+```
+
+The macOS shell in `app/src-tauri` wraps that page in a Tauri window:
+
+```
+cd app && npm run tauri build     # Rein.app + DMG under app/src-tauri/target/release/bundle
+```
+
+Building the shell needs Rust (`rustup`), once. Launch the built app with the project in its environment, and it spawns `rein preview <project> --port <port> --no-browser`, waits for the socket, and stops the server when the window closes:
+
+```
+REIN_PROJECT=/path/to/project.json /Applications/Rein.app/Contents/MacOS/rein-app
+```
+
+`REIN_BIN` and `REIN_PORT` override the binary and port. (Setting the variable before `open -a Rein` does not reach the app; launch the executable directly, or start `rein preview --app` yourself and then open Rein.) Without `REIN_PROJECT` the window explains how to point it at a project. `npm run tauri dev` opens the shell against a preview server you started yourself on port 8765.
 
 For the agent, set a TokenHarbor key in the environment or in a gitignored `.env`:
 
@@ -40,6 +60,7 @@ Design notes: [docs/harness.md](docs/harness.md) covers the edit path, op log, a
 .venv/bin/rein demo                                  # synthetic assets + render
 .venv/bin/rein index rein-demo/project.json          # transcript/shots/beats for the agent
 .venv/bin/rein preview rein-demo/project.json        # live proxy, agent and notes
+.venv/bin/rein preview rein-demo/project.json --app  # React editor with live graphic preview
 .venv/bin/rein agent rein-demo/project.json "tighten the opener and end on the bars" --auto
 .venv/bin/rein render rein-demo/project.json --captions -o captioned.mp4
 ```
@@ -52,7 +73,7 @@ rein inspect  <project.json>
 rein index    <project.json> [--force]
 rein digest   <project.json>
 rein agent    <project.json> <instruction...> [--auto] [--model M] [--max-steps N] [--render]
-rein preview  <project.json> [--host H] [--port P] [--no-browser]
+rein preview  <project.json> [--host H] [--port P] [--no-browser] [--app]
 rein mcp      <project.json> [--read-only]
 rein undo     <project.json>
 rein log      <project.json> [-n N]
@@ -377,6 +398,8 @@ $ rein agent edit/project.json "cut the pricing answer to its two best sentences
 
 `rein preview` serves a dashboard on `127.0.0.1:8765` (override with `--host/--port`). It shows the resolved timeline, markers, validation issues, recent edits, and a 360p proxy video. When `project.json` changes — from the agent, the CLI, or the page itself — the server re-renders in the background and the page swaps in the new cut.
 
+The same server also serves the React editor at `/app/` (`--app` opens it directly). It is the focused editing surface: a proxy player with scrubbing, a ruler-aligned timeline with drag-to-move and edge trims, an inspector whose fields map one-to-one onto ops, and an Activity rail for the agent, review notes and the op history. Selecting a graphic clip renders that composition live in a Remotion `Player` inside the inspector, so prop edits preview before anything is rendered. Every action still posts to the same `/api/edit`, `/api/undo`, `/api/cut`, `/api/agent` and `/api/comment` routes, and a refused edit surfaces its issue code without touching the project. The classic dashboard stays at `/` for a one-file, no-build surface.
+
 The page is also an editor. Click a clip (timeline or table) to open the inspector, drag a clip body to move it, drag an edge to trim it; use the inspector for exact in/out/start values, speed, audio gain, fade in/out, a transition on the incoming cut of a bed clip, X/Y/Scale/Opacity on an overlay clip, and, on a music clip, duck depth and padding. Selecting a graphic opens its composition props as labelled fields — enum props as a picker, colours as hex — together with duration, fades and layout; its bar carries a warm tint and a text summary, and dragging its body moves it without trim handles. Fade ramps, transition hatches and the shaded duck windows draw on the clip bars, and overlay and graphics lanes are tinted so layers read apart from the bed. There is a Remove button for the selected clip, *Cut pauses* and *Cut fillers* buttons that tighten the selected clip — or the whole picture track when nothing is selected — through `/api/cut`, and an Undo button for the last edit, disabled once everything in the log is undone. Edits post as JSON to `/api/edit`, `/api/cut` and `/api/undo` and go through the same validated `EditSession` as every other author, recorded as `human` in the op log. Refused edits leave the project untouched and surface the issue code and message in the page. History keeps every record, dimming and striking through the ones a later undo rolled back. The server only accepts same-origin JSON requests.
 
 Two more panels live on the same surface:
@@ -430,6 +453,6 @@ Everything under `.rein/` is gitignored; the directory is disposable except `ops
 - [x] v0.9 — transitions: cross-dissolves and wipes centred on a join, handle validation, `set_transition` in the tools, CLI, inspector and overlay
 - [x] v0.10 — layers: stacked video tracks, per-clip x/y/scale/opacity, FFmpeg overlay compositing, overlay audio in the mix, `set_layout` / `rein place`
 - [x] v0.11 — graphics: Remotion compositions as editable model state, transparent WebM cache, `add_graphic` / `set_graphic` / `rein graphic`, prop-aware inspector
-- [ ] macOS app shell (Tauri + React embedding Remotion Player)
+- [x] v0.12 — app shell: React editor served same-origin at `/app/`, live Remotion Player in the inspector, Tauri macOS window with managed preview server
 
-Known gaps: at most one audio (music) track, overlays are rectangle-in-rectangle pictures with no masks, corner radii or blend modes, and layout values are static per clip rather than animated over time; graphics ship with two compositions (`title`, `lower-third`), one graphics lane, and props that are static per clip — motion lives inside the Remotion component, not in the EDL — while the first render of each distinct graphic needs Node and Chrome; index quality on messy real-world audio is only tested on synthetic speech; captions are burned as a soft subtitle track rather than styled overlays, because the local ffmpeg has no libass; beat detection is tuned on synthetic clicks and music, and a speech-only file yields a weak grid (check `strength` before cutting on it); ducking is a hard knee on sentence spans — no sidechain look-ahead, no release curve, and a project with no indexed voice has nothing to duck under; transitions are two-way dissolves and wipes only, need unused frames on both sides of the cut, and cannot blend a clip trimmed flush to its media; tightening leaves a jump cut at every splice — which is what a tighten is for, and a smooth one needs a transition set afterwards — and a filler cut trusts word timings that are only accurate to about 50 ms, so an unusually long "um" can lose a frame of the next word; the agent loop is verified live against TokenHarbor's free `deepseek-v4.1-flash:free` tier on short narrated fixtures, not yet on long real footage.
+Known gaps: at most one audio (music) track, overlays are rectangle-in-rectangle pictures with no masks, corner radii or blend modes, and layout values are static per clip rather than animated over time; graphics ship with two compositions (`title`, `lower-third`), one graphics lane, and props that are static per clip — motion lives inside the Remotion component, not in the EDL — while the first render of each distinct graphic needs Node and Chrome; index quality on messy real-world audio is only tested on synthetic speech; captions are burned as a soft subtitle track rather than styled overlays, because the local ffmpeg has no libass; beat detection is tuned on synthetic clicks and music, and a speech-only file yields a weak grid (check `strength` before cutting on it); ducking is a hard knee on sentence spans — no sidechain look-ahead, no release curve, and a project with no indexed voice has nothing to duck under; transitions are two-way dissolves and wipes only, need unused frames on both sides of the cut, and cannot blend a clip trimmed flush to its media; tightening leaves a jump cut at every splice — which is what a tighten is for, and a smooth one needs a transition set afterwards — and a filler cut trusts word timings that are only accurate to about 50 ms, so an unusually long "um" can lose a frame of the next word; the agent loop is verified live against TokenHarbor's free `deepseek-v4.1-flash:free` tier on short narrated fixtures, not yet on long real footage; the app previews a composition in isolation in the inspector rather than compositing the full timeline in the browser — the proxy MP4 remains the truth for the cut — and the Tauri bundle is unsigned, so a downloaded build needs the usual macOS right-click-open, while changing `app/src` means rebuilding `src/rein/app_dist`.

@@ -12,3 +12,6 @@ rein-demo/
 !.env.example
 graphics/node_modules/
 graphics/out/
+app/node_modules/
+app/src-tauri/target/
+app/src-tauri/gen/

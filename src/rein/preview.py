@@ -35,6 +35,68 @@ from .view import issues_payload, timeline_payload
 
 DEFAULT_PORT = 8765
 
+_CONTENT_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".json": "application/json",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".webp": "image/webp",
+    ".woff2": "font/woff2",
+    ".ico": "image/x-icon",
+}
+
+
+def app_dist() -> Path | None:
+    """Where the built React app lives, if it has been built.
+
+    ``npm run build`` in ``app/`` writes into the package, so an installed
+    rein serves the app without a separate copy; REIN_APP_DIST overrides it
+    for development and tests.
+    """
+    here = Path(__file__).resolve()
+    candidates = []
+    override = os.environ.get("REIN_APP_DIST")
+    if override:
+        candidates.append(Path(override))
+    candidates.extend(
+        [
+            here.parent / "app_dist",
+            here.parents[2] / "app" / "dist",
+        ]
+    )
+    for candidate in candidates:
+        if (candidate / "index.html").is_file():
+            return candidate.resolve()
+    return None
+
+
+APP_NOT_BUILT = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>rein app</title>
+<style>
+ body { margin: 0; min-height: 100vh; display: grid; place-items: center;
+        background: #0a0a0b; color: #ececee;
+        font: 13px/1.6 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; }
+ .card { max-width: 480px; padding: 32px 36px; border: 1px solid rgba(255,255,255,.07);
+         border-radius: 14px; background: #0f0f11; }
+ h1 { font-size: 15px; font-weight: 500; margin: 0 0 10px; letter-spacing: -.01em; }
+ p { color: #a2a2a8; margin: 0 0 14px; }
+ code { display: block; padding: 10px 12px; border-radius: 8px; margin: 0 0 10px;
+        background: rgba(255,255,255,.035); color: #e2d6bd;
+        font: 11.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+ a { color: #b8c6ba; text-decoration: none; border-bottom: 1px solid rgba(169,194,173,.3); }
+</style></head><body><div class="card">
+<h1>The app has not been built yet</h1>
+<p>Build the React surface once, then reload this page. The classic preview
+keeps working at <a href="/">/</a>.</p>
+<code>cd app && npm install && npm run build</code>
+<p>In the repository root. Requires Node 20+. The build lands in
+<code style="display:inline;padding:0;background:none;color:#a2a2a8">src/rein/app_dist/</code>
+and needs no dev server at runtime.</p>
+</div></body></html>"""
+
 
 class PreviewState:
     def __init__(
@@ -336,13 +398,56 @@ def make_handler(state: PreviewState):
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             pass
 
-        def _send(self, status: int, body: bytes, content_type: str) -> None:
+        def _send(self, status: int, body: bytes, content_type: str, cache: str = "no-store") -> None:
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
+            self.send_header("Cache-Control", cache)
             self.end_headers()
             self.wfile.write(body)
+
+        def _serve_app(self, route: str) -> None:
+            dist = app_dist()
+            if dist is None:
+                self._send(
+                    503,
+                    APP_NOT_BUILT.encode("utf-8"),
+                    "text/html; charset=utf-8",
+                )
+                return
+            relative = route[len("/app/") :] or "index.html"
+            if ".." in Path(relative).parts:
+                self.send_error(404)
+                return
+            target = (dist / relative).resolve()
+            try:
+                target.relative_to(dist)
+            except ValueError:
+                self.send_error(404)
+                return
+            if target.is_dir():
+                target = target / "index.html"
+            try:
+                body = target.read_bytes()
+            except OSError:
+                # a client-side route that is not a file falls back to the
+                # shell; assets should 404 rather than return HTML
+                if "." in Path(relative).name:
+                    self.send_error(404)
+                    return
+                target = dist / "index.html"
+                try:
+                    body = target.read_bytes()
+                except OSError:
+                    self.send_error(404)
+                    return
+            content_type = _CONTENT_TYPES.get(target.suffix.lower(), "application/octet-stream")
+            cache = (
+                "public, max-age=31536000, immutable"
+                if relative.startswith("assets/")
+                else "no-store"
+            )
+            self._send(200, body, content_type, cache)
 
         def _serve_video(self) -> None:
             path = state.output
@@ -556,6 +661,13 @@ def make_handler(state: PreviewState):
             route = urllib.parse.urlparse(self.path).path
             if route == "/":
                 self._send(200, PAGE.encode("utf-8"), "text/html; charset=utf-8")
+            elif route == "/app":
+                self.send_response(302)
+                self.send_header("Location", "/app/")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+            elif route.startswith("/app/"):
+                self._serve_app(route)
             elif route == "/api/state":
                 self._send(200, _json_bytes(state.snapshot()), "application/json")
             elif route == "/preview.mp4":
@@ -613,6 +725,7 @@ def serve(
     host: str = "127.0.0.1",
     port: int = DEFAULT_PORT,
     open_browser: bool = True,
+    open_path: str = "/",
 ) -> None:
     server, _state = create_server(project_path, host, port)
     bound_host, bound_port = server.server_address[:2]
@@ -621,7 +734,8 @@ def serve(
     print(f"project: {Path(project_path).resolve()}", flush=True)
     print("watching for changes; Ctrl-C to stop", flush=True)
     if open_browser:
-        threading.Timer(0.4, lambda: webbrowser.open(url)).start()
+        target = url + open_path.lstrip("/")
+        threading.Timer(0.4, lambda: webbrowser.open(target)).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -679,6 +793,13 @@ PAGE = """<!doctype html>
   .brand .mark { width: 6px; height: 6px; border-radius: 1px; background: var(--text-dim); }
   .brand b { color: var(--text); font-weight: 500; letter-spacing: .24em; }
   .brand em { font-style: normal; }
+  .topbar-actions { display: flex; align-items: center; gap: 16px; }
+  .app-link {
+    color: var(--text-faint); text-decoration: none; font-size: 10.5px;
+    letter-spacing: .04em; padding-bottom: 1px;
+    border-bottom: 1px solid transparent; transition: color .15s ease, border-color .15s ease;
+  }
+  .app-link:hover { color: var(--text-dim); border-color: var(--line); }
 
   .badge {
     display: inline-flex; flex: none; align-items: center; gap: 8px;
@@ -1070,7 +1191,10 @@ PAGE = """<!doctype html>
 <div class="shell">
   <header class="topbar">
     <div class="brand"><span class="mark"></span><b>rein</b><em>preview</em></div>
-    <span id="badge" class="badge"><i class="dot"></i><span id="badgeText">Loading</span></span>
+    <span class="topbar-actions">
+      <a class="app-link" href="/app/">Open app</a>
+      <span id="badge" class="badge"><i class="dot"></i><span id="badgeText">Loading</span></span>
+    </span>
   </header>
 
   <main>

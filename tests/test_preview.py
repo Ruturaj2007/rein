@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+import rein.preview as preview
 from rein.indexer import SCHEMA_VERSION, connect, db_path
 from rein.media import probe as default_probe
 from rein.preview import PreviewState, create_server
@@ -614,3 +615,55 @@ def test_comment_endpoint_refuses_unknown_id(server):
     status, result = post(server, "/api/comment/resolve", {"id": "nope"})
     assert status == 409
     assert result["error"]["code"] == "NO_COMMENT"
+
+
+@pytest.fixture
+def app_dist_dir(tmp_path, monkeypatch):
+    root = tmp_path / "app-dist"
+    (root / "assets").mkdir(parents=True)
+    (root / "index.html").write_text("<title>rein app</title>")
+    (root / "assets" / "main.js").write_text("console.log('rein')")
+    monkeypatch.setattr(preview, "app_dist", lambda: root)
+    return root
+
+
+def test_app_redirects_to_trailing_slash(server):
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            return None
+
+    opener = urllib.request.build_opener(NoRedirect)
+    with pytest.raises(urllib.error.HTTPError) as info:
+        opener.open(f"{server}/app", timeout=10)
+    assert info.value.code == 302
+    assert info.value.headers["Location"] == "/app/"
+
+
+def test_app_serves_index_and_hashed_assets(server, app_dist_dir):
+    status, headers, body = get(f"{server}/app/")
+    assert status == 200
+    assert body == b"<title>rein app</title>"
+    assert headers["Content-Type"].startswith("text/html")
+    assert headers["Cache-Control"] == "no-store"
+
+    status, headers, body = get(f"{server}/app/assets/main.js")
+    assert status == 200
+    assert body == b"console.log('rein')"
+    assert headers["Content-Type"].startswith("text/javascript")
+    assert "immutable" in headers["Cache-Control"]
+
+
+def test_app_shell_fallback_but_assets_404(server, app_dist_dir):
+    status, _headers, body = get(f"{server}/app/projects/current")
+    assert status == 200
+    assert body == b"<title>rein app</title>"
+
+    status, _headers, _body = get(f"{server}/app/assets/missing.js")
+    assert status == 404
+
+
+def test_app_reports_missing_build(server, monkeypatch):
+    monkeypatch.setattr(preview, "app_dist", lambda: None)
+    status, _headers, body = get(f"{server}/app/")
+    assert status == 503
+    assert b"npm run build" in body

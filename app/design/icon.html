@@ -1,0 +1,52 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; padding: 0; background: transparent; }
+  .icon {
+    width: 1024px; height: 1024px; position: relative;
+    background:
+      radial-gradient(720px 420px at 50% 8%, rgba(255,255,255,.075), transparent 64%),
+      linear-gradient(180deg, #131316 0%, #0a0a0c 58%, #070708 100%);
+    border-radius: 216px;
+    box-shadow: inset 0 0 0 2px rgba(255,255,255,.085), inset 0 2px 0 rgba(255,255,255,.06);
+    overflow: hidden;
+  }
+  .timeline {
+    position: absolute; left: 232px; top: 509px; width: 560px; height: 2px;
+    background: linear-gradient(90deg, rgba(245,242,234,0) 0%, rgba(245,242,234,.28) 12%, rgba(245,242,234,.28) 88%, rgba(245,242,234,0) 100%);
+  }
+  .tick { position: absolute; top: 494px; width: 2px; height: 32px; border-radius: 2px; background: rgba(245,242,234,.13); }
+  .tick.t1 { left: 344px; }
+  .tick.t2 { left: 448px; }
+  .tick.t3 { left: 672px; }
+  .tick.t4 { left: 776px; }
+  .playhead {
+    position: absolute; left: 552px; top: 246px; width: 5px; height: 532px;
+    border-radius: 4px; background: linear-gradient(180deg, rgba(245,242,234,.18), #f5f2ea 22%, #f5f2ea 78%, rgba(245,242,234,.18));
+    box-shadow: 0 0 46px rgba(245,242,234,.18);
+  }
+  .node {
+    position: absolute; left: 532px; top: 490px; width: 45px; height: 45px;
+    border-radius: 11px; background: #e8c37a;
+    box-shadow: 0 0 60px rgba(232,195,122,.42), inset 0 1px 0 rgba(255,255,255,.35);
+  }
+  .node::after {
+    content: ""; position: absolute; inset: 10px; border-radius: 4px;
+    background: #0a0a0b; opacity: .82;
+  }
+</style>
+</head>
+<body>
+  <div class="icon">
+    <div class="timeline"></div>
+    <div class="tick t1"></div>
+    <div class="tick t2"></div>
+    <div class="tick t3"></div>
+    <div class="tick t4"></div>
+    <div class="playhead"></div>
+    <div class="node"></div>
+  </div>
+</body>
+</html>
