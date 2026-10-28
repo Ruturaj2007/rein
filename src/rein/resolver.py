@@ -3,7 +3,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
+from .compositions import CompositionError, graphic_key
 from .media import MediaProbe
 from .models import Project
 from .source_index import SourceIndex, SourceIndexLookupError, match_source_anchor
@@ -56,6 +58,8 @@ class ResolvedClip:
     y: int = 0
     scale: float = 1.0
     opacity: float = 1.0
+    composition: str | None = None
+    props: dict[str, Any] = field(default_factory=dict)
 
     @property
     def timeline_end(self) -> int:
@@ -74,7 +78,9 @@ class ResolvedTimeline:
     video_track_id: str | None = None
     video_track_ids: list[str] = field(default_factory=list)
     audio_track_ids: list[str] = field(default_factory=list)
+    graphic_track_ids: list[str] = field(default_factory=list)
     probes: dict[str, MediaProbe] = field(default_factory=dict)
+    base_dir: Path = field(default_factory=Path)
 
 
 def _base_frames(
@@ -222,7 +228,9 @@ def resolve(
     media_paths: dict[str, Path],
     probes: dict[str, MediaProbe],
     source_index: SourceIndex | None = None,
+    base_dir: Path | None = None,
 ) -> ResolvedTimeline:
+    base = Path(base_dir) if base_dir is not None else Path(".")
     fps = project.fps
     markers = _resolve_markers(project, fps)
     clip_ranges: dict[str, tuple[int, int]] = {}
@@ -267,54 +275,85 @@ def resolve(
                         f"clip {clip.id!r} starts at negative time {format_time(start, fps)}",
                     )
 
-                media_frames = seconds_to_frames(probes[clip.media].duration, fps)
-                source_in = resolve_anchor(
-                    clip.source_in,
-                    fps=fps,
-                    media_frames=media_frames,
-                    markers=markers,
-                    clip_ranges=clip_ranges,
-                    path=f"{path}.source_in",
-                    source_index=source_index,
-                    source_media=clip.media,
-                    allow_source=True,
-                )
-                source_out = resolve_anchor(
-                    clip.source_out,
-                    fps=fps,
-                    media_frames=media_frames,
-                    markers=markers,
-                    clip_ranges=clip_ranges,
-                    path=f"{path}.source_out",
-                    source_index=source_index,
-                    source_media=clip.media,
-                    allow_source=True,
-                )
-                if source_in < 0 or source_out > media_frames:
-                    raise ResolveError(
-                        "SOURCE_OUT_OF_BOUNDS",
-                        path,
-                        f"source range {format_time(source_in, fps)}-{format_time(source_out, fps)} "
-                        f"exceeds media {clip.media!r} duration {format_time(media_frames, fps)}",
-                        "'media.start' / 'media.end' or clamp within the media duration",
+                composition: str | None = None
+                graphic_props: dict[str, Any] = {}
+                if clip.kind == "graphic":
+                    duration = seconds_to_frames(float(clip.duration), fps)
+                    if duration < 1:
+                        raise ResolveError(
+                            "ZERO_DURATION",
+                            path,
+                            f"graphic {clip.id!r} is shorter than one timeline frame",
+                            "give the composition at least 1/fps seconds",
+                        )
+                    source_in, source_out = 0, duration
+                    speed = 1.0
+                    composition = clip.composition
+                    graphic_props = dict(clip.props)
+                    try:
+                        key = graphic_key(
+                            composition,
+                            graphic_props,
+                            duration_frames=duration,
+                            fps=fps,
+                            width=project.width,
+                            height=project.height,
+                        )
+                    except CompositionError as exc:
+                        raise ResolveError(exc.code, path, exc.message) from None
+                    media_id = f"graphic:{key[:12]}"
+                    media_path = base / ".rein" / "graphics" / f"{key}.webm"
+                else:
+                    media_frames = seconds_to_frames(probes[clip.media].duration, fps)
+                    source_in = resolve_anchor(
+                        clip.source_in,
+                        fps=fps,
+                        media_frames=media_frames,
+                        markers=markers,
+                        clip_ranges=clip_ranges,
+                        path=f"{path}.source_in",
+                        source_index=source_index,
+                        source_media=clip.media,
+                        allow_source=True,
                     )
-                if source_out <= source_in:
-                    raise ResolveError(
-                        "ZERO_DURATION",
-                        path,
-                        f"source_out ({format_time(source_out, fps)}) must be after "
-                        f"source_in ({format_time(source_in, fps)})",
+                    source_out = resolve_anchor(
+                        clip.source_out,
+                        fps=fps,
+                        media_frames=media_frames,
+                        markers=markers,
+                        clip_ranges=clip_ranges,
+                        path=f"{path}.source_out",
+                        source_index=source_index,
+                        source_media=clip.media,
+                        allow_source=True,
                     )
+                    if source_in < 0 or source_out > media_frames:
+                        raise ResolveError(
+                            "SOURCE_OUT_OF_BOUNDS",
+                            path,
+                            f"source range {format_time(source_in, fps)}-{format_time(source_out, fps)} "
+                            f"exceeds media {clip.media!r} duration {format_time(media_frames, fps)}",
+                            "'media.start' / 'media.end' or clamp within the media duration",
+                        )
+                    if source_out <= source_in:
+                        raise ResolveError(
+                            "ZERO_DURATION",
+                            path,
+                            f"source_out ({format_time(source_out, fps)}) must be after "
+                            f"source_in ({format_time(source_in, fps)})",
+                        )
 
-                speed = float(getattr(clip, "speed", 1.0))
-                duration = int(round((source_out - source_in) / speed))
-                if duration < 1:
-                    raise ResolveError(
-                        "ZERO_DURATION",
-                        path,
-                        f"clip {clip.id!r} is shorter than one timeline frame at {speed}x",
-                        "use a slower speed or a longer source range",
-                    )
+                    speed = float(getattr(clip, "speed", 1.0))
+                    duration = int(round((source_out - source_in) / speed))
+                    if duration < 1:
+                        raise ResolveError(
+                            "ZERO_DURATION",
+                            path,
+                            f"clip {clip.id!r} is shorter than one timeline frame at {speed}x",
+                            "use a slower speed or a longer source range",
+                        )
+                    media_id = clip.media
+                    media_path = media_paths[clip.media]
                 transition_seconds = float(getattr(clip, "transition_in", 0.0))
                 transition_frames = seconds_to_frames(transition_seconds, fps)
                 if transition_seconds > 0 and transition_frames < 1:
@@ -326,8 +365,8 @@ def resolve(
                         clip_id=clip.id,
                         track_id=track.id,
                         kind=clip.kind,
-                        media_id=clip.media,
-                        media_path=media_paths[clip.media],
+                        media_id=media_id,
+                        media_path=media_path,
                         timeline_start=start,
                         duration=duration,
                         source_in=source_in,
@@ -346,6 +385,8 @@ def resolve(
                         y=int(getattr(clip, "y", 0)),
                         scale=float(getattr(clip, "scale", 1.0)),
                         opacity=float(getattr(clip, "opacity", 1.0)),
+                        composition=composition,
+                        props=graphic_props,
                     )
                 )
                 clip_ranges[clip.id] = (start, start + duration)
@@ -365,8 +406,13 @@ def resolve(
 
     video_track_ids = [t.id for t in project.tracks if t.kind == "video"]
     audio_track_ids = [t.id for t in project.tracks if t.kind == "audio"]
+    graphic_track_ids = [t.id for t in project.tracks if t.kind == "graphics"]
     total_duration = max(
-        (clip.timeline_end for tid in video_track_ids for clip in resolved_by_track[tid]),
+        (
+            clip.timeline_end
+            for tid in video_track_ids + graphic_track_ids
+            for clip in resolved_by_track[tid]
+        ),
         default=0,
     )
 
@@ -381,5 +427,7 @@ def resolve(
         video_track_id=video_track_ids[0] if video_track_ids else None,
         video_track_ids=video_track_ids,
         audio_track_ids=audio_track_ids,
+        graphic_track_ids=graphic_track_ids,
         probes=probes,
+        base_dir=base,
     )

@@ -22,6 +22,7 @@ from typing import Any, Callable
 
 from .agent_run import AgentRun
 from .comments import CommentError, add_comment, read_comments, set_resolved
+from .compositions import COMPOSITIONS
 from .duck import build_windows
 from .indexer import SCHEMA_VERSION, db_path
 from .media import MediaProbe, probe as default_probe
@@ -301,6 +302,15 @@ class PreviewState:
             "ok": ok,
             "project": project_info,
             "timeline": timeline,
+            "compositions": [
+                {
+                    "id": name,
+                    "label": spec["label"],
+                    "description": spec["description"],
+                    "props": spec["props"],
+                }
+                for name, spec in COMPOSITIONS.items()
+            ],
             "beats": self._beat_grids() if timeline else {},
             "speech": [list(window) for window in self._speech],
             "issues": {"errors": errors, "warnings": warnings},
@@ -781,6 +791,17 @@ PAGE = """<!doctype html>
     background: rgba(203, 213, 225, .05);
     border-color: rgba(203, 213, 225, .13);
   }
+  /* graphics are text and motion, not footage: a warmer, quieter tint */
+  .clip.graphic {
+    background: rgba(232, 195, 122, .055);
+    border-color: rgba(232, 195, 122, .17);
+    color: #e2d6bd;
+  }
+  .clip.graphic.sel {
+    background: rgba(232, 195, 122, .12);
+    border-color: rgba(232, 195, 122, .42);
+    color: #f0e6d2;
+  }
   .clip:hover { background: rgba(255, 255, 255, .11); border-color: rgba(255, 255, 255, .14); }
   .clip.sel {
     border-color: rgba(169, 194, 173, .45);
@@ -887,6 +908,7 @@ PAGE = """<!doctype html>
   .inspector-head b { font-size: 13px; font-weight: 500; color: var(--text); }
   .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
   .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+  .field.wide { grid-column: 1 / -1; }
   .field label {
     font-size: 9px; letter-spacing: .12em; text-transform: uppercase; color: var(--text-faint);
   }
@@ -1180,6 +1202,11 @@ function fmtAnchor(value) {
   return value === undefined || value === null ? "" : String(value);
 }
 
+function graphicSummary(clip) {
+  const props = clip.props || {};
+  return props.text || props.name || clip.media;
+}
+
 function clipId(args) {
   return args.clip_id || (args.clip && args.clip.id) || "clip";
 }
@@ -1199,6 +1226,28 @@ function describe(op) {
     if (clip.timeline_start !== undefined) parts.push("at " + fmtAnchor(clip.timeline_start));
     if (clip.media) parts.push("media " + clip.media);
     return {verb: "Added", subject: clip.id || "clip", detail: parts.join("  \u00b7  ")};
+  }
+  if (op.op === "add_graphic") {
+    const clip = a.clip || {};
+    const parts = [];
+    if (a.track) parts.push("on " + a.track);
+    if (clip.composition) parts.push(clip.composition);
+    if (clip.timeline_start !== undefined) parts.push("at " + fmtAnchor(clip.timeline_start));
+    return {verb: "Added", subject: clip.id || "graphic", detail: parts.join("  \u00b7  ")};
+  }
+  if (op.op === "set_graphic") {
+    const parts = [];
+    if (a.composition) parts.push(a.composition);
+    if (a.props) parts.push("props");
+    if (a.duration !== undefined) parts.push(a.duration + "s");
+    return {verb: "Rewrote", subject: clipId(a), detail: parts.join("  \u00b7  ")};
+  }
+  if (op.op === "set_layout") {
+    const parts = [];
+    for (const key of ["x", "y", "scale", "opacity"]) {
+      if (a[key] !== undefined) parts.push(key + " " + a[key]);
+    }
+    return {verb: "Placed", subject: clipId(a), detail: parts.join("  \u00b7  ")};
   }
   if (op.op === "trim_head") {
     const parts = [];
@@ -1308,6 +1357,7 @@ function renderTimeline(s) {
   const baseVideo = s.timeline.tracks.find((entry) => entry.kind === "video");
   for (const track of s.timeline.tracks) {
     const overlay = track.kind === "video" && baseVideo && track.id !== baseVideo.id;
+    const isGraphic = track.kind === "graphics";
     const row = el("div", "track-row");
     row.append(el("div", "track-label", track.id));
     const lane = el("div", "lane");
@@ -1315,10 +1365,15 @@ function renderTimeline(s) {
       const left = duration ? (clip.start / duration) * 100 : 0;
       const width = duration ? ((clip.end - clip.start) / duration) * 100 : 0;
       const chosen = selected && selected.track === track.id && selected.clip === clip.id;
-      const block = el("div", "clip" + (track.kind === "audio" ? " audio" : "") + (overlay ? " overlay" : "") + (chosen ? " sel" : ""), clip.id);
+      const label = isGraphic ? clip.id + "  \u00b7  " + graphicSummary(clip) : clip.id;
+      const block = el("div", "clip" + (track.kind === "audio" ? " audio" : "") + (overlay ? " overlay" : "") + (isGraphic ? " graphic" : "") + (chosen ? " sel" : ""), label);
       block.style.left = left + "%";
       block.style.width = width + "%";
-      block.title = clip.id + "  \u00b7  " + fmt(clip.start) + "\u2013" + fmt(clip.end) + "  \u00b7  media " + clip.media + ((clip.speed || 1) === 1 ? "" : "  \u00b7  " + Number(clip.speed).toFixed(2) + "x");
+      if (isGraphic) {
+        block.title = clip.id + "  \u00b7  " + fmt(clip.start) + "\u2013" + fmt(clip.end) + "  \u00b7  " + clip.media + "  \u00b7  " + JSON.stringify(clip.props || {});
+      } else {
+        block.title = clip.id + "  \u00b7  " + fmt(clip.start) + "\u2013" + fmt(clip.end) + "  \u00b7  media " + clip.media + ((clip.speed || 1) === 1 ? "" : "  \u00b7  " + Number(clip.speed).toFixed(2) + "x");
+      }
       if (overlay) {
         block.title += "  \u00b7  at " + Math.round(clip.x || 0) + "," + Math.round(clip.y || 0) + "  \u00b7  " + Math.round((clip.scale ?? 1) * 100) + "%  \u00b7  " + Math.round((clip.opacity ?? 1) * 100) + "% opaque";
       }
@@ -1328,7 +1383,7 @@ function renderTimeline(s) {
       block.dataset.track = track.id;
       block.dataset.clip = clip.id;
       blockAt.set(track.id + ":" + clip.id, block);
-      block.append(el("span", "edge l"), el("span", "edge r"));
+      if (!isGraphic) block.append(el("span", "edge l"), el("span", "edge r"));
       const visible = Math.max(.0001, clip.end - clip.start);
       for (const [key, side] of [["fade_in", "in"], ["fade_out", "out"]]) {
         const seconds = Number(clip[key] || 0);
@@ -1414,8 +1469,8 @@ function renderTimeline(s) {
         name,
         el("td", "num", fmt(clip.start)),
         el("td", "num", fmt(clip.end)),
-        el("td", "num", (Number(clip.speed || 1).toFixed(2) + "x")),
-        el("td", "media", clip.media),
+        el("td", "num", clip.kind === "graphic" ? "\u2014" : (Number(clip.speed || 1).toFixed(2) + "x")),
+        el("td", "media", clip.kind === "graphic" ? clip.media + "  \u00b7  " + graphicSummary(clip) : clip.media),
       );
       if (selected && selected.track === track.id && selected.clip === clip.id) {
         row.className = "sel";
@@ -1741,6 +1796,34 @@ function addChoice(host, label, value, options, commit) {
   host.append(field);
 }
 
+function propLabel(name) {
+  return name.replace(/[-_]/g, " ").replace(/^./, (char) => char.toUpperCase());
+}
+
+function addTextField(host, label, value, commit, wide = false, placeholder = "") {
+  const field = el("div", "field" + (wide ? " wide" : ""));
+  field.append(el("label", null, label));
+  const input = el("input");
+  input.type = "text";
+  input.value = value === undefined || value === null ? "" : String(value);
+  if (placeholder) input.placeholder = placeholder;
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") input.blur();
+  });
+  input.addEventListener("change", () => {
+    const next = input.value.trim();
+    if (next === (value === undefined || value === null ? "" : String(value))) {
+      input.value = next;
+      return;
+    }
+    commit(next).then((ok) => {
+      if (!ok) input.value = value === undefined || value === null ? "" : String(value);
+    });
+  });
+  field.append(input);
+  host.append(field);
+}
+
 function renderInspector() {
   const block = document.getElementById("inspector");
   const fields = document.getElementById("fields");
@@ -1757,6 +1840,7 @@ function renderInspector() {
   }
   const baseVideo = latest.timeline.tracks.find((entry) => entry.kind === "video");
   const isOverlay = track.kind === "video" && baseVideo && track.id !== baseVideo.id;
+  const isGraphic = clip.kind === "graphic";
   block.hidden = false;
   document.getElementById("inspName").textContent = clip.id;
   document.getElementById("inspTrack").textContent = track.id;
@@ -1770,90 +1854,134 @@ function renderInspector() {
     fetchState().catch(() => {});
     return ok;
   });
-  addField(fields, "In", clip.source_in, step, (value) => {
-    const shift = (value - clip.source_in) / speed;
-    return edit({
-      op: "trim_head",
-      args: {
-        track: track.id,
-        clip_id: clip.id,
-        source_in: frames(value, fps),
-        timeline_start: frames(clip.start + shift, fps),
-      },
-    });
-  });
-  addField(fields, "Out", clip.source_out, step, (value) =>
-    edit({
-      op: "trim_clip",
-      args: {track: track.id, clip_id: clip.id, source_out: frames(value, fps)},
-    })
-  );
-  addField(fields, "Start", clip.start, step, (value) =>
-    edit({
-      op: "move_clip",
-      args: {track: track.id, clip_id: clip.id, timeline_start: frames(value, fps)},
-    })
-  );
-  addField(fields, "Speed", speed, .05, (value) =>
-    edit({
-      op: "set_speed",
-      args: {track: track.id, clip_id: clip.id, speed: Math.max(.25, Math.min(8, value))},
-    })
-  , 2);
-  if (track.kind === "audio") {
-    addField(fields, "Gain dB", clip.gain_db ?? 0, 1, (value) =>
-      edit({
-        op: "set_audio",
-        args: {track: track.id, clip_id: clip.id, gain_db: value},
-      })
-    , 1);
-    const duck = (key, value) => edit({
-      op: "set_duck",
-      args: {track: track.id, clip_id: clip.id, [key]: value},
-    });
-    addField(fields, "Duck dB", clip.duck_db ?? 0, 1, (value) =>
-      duck("duck_db", Math.max(-40, Math.min(0, value)))
-    , 1);
-    addField(fields, "Duck pad", clip.duck_pad ?? 0, .05, (value) =>
-      duck("duck_pad", Math.max(0, Math.min(2, value)))
-    );
-  }
   const fade = (key, value) => edit({
     op: "set_fade",
     args: {track: track.id, clip_id: clip.id, [key]: value},
   });
-  addField(fields, "Fade in", clip.fade_in ?? 0, step, (value) => fade("fade_in", value));
-  addField(fields, "Fade out", clip.fade_out ?? 0, step, (value) => fade("fade_out", value));
-  if (track.kind === "video") {
-    if (isOverlay) {
-      const layout = (key, value) => edit({
-        op: "set_layout",
+  const layout = (key, value) => edit({
+    op: "set_layout",
+    args: {track: track.id, clip_id: clip.id, [key]: value},
+  });
+
+  if (isGraphic) {
+    addField(fields, "Start", clip.start, step, (value) =>
+      edit({
+        op: "move_clip",
+        args: {track: track.id, clip_id: clip.id, timeline_start: frames(value, fps)},
+      })
+    );
+    addField(fields, "Duration", clip.duration ?? 3, step, (value) =>
+      edit({
+        op: "set_graphic",
+        args: {
+          track: track.id,
+          clip_id: clip.id,
+          duration: Math.max(step, Math.min(60, value)),
+        },
+      })
+    );
+    const composition = (latest.compositions || []).find((entry) => entry.id === clip.media);
+    if (composition) {
+      for (const [name, rule] of Object.entries(composition.props || {})) {
+        const current = (clip.props || {})[name] ?? rule.default ?? "";
+        const commit = (next) => edit({
+          op: "set_graphic",
+          args: {
+            track: track.id,
+            clip_id: clip.id,
+            props: {...(clip.props || {}), [name]: next},
+          },
+        });
+        if (rule.type === "enum") {
+          addChoice(fields, propLabel(name), current, rule.values, commit);
+        } else {
+          addTextField(
+            fields,
+            propLabel(name),
+            current,
+            commit,
+            (rule.max_length || 0) > 40,
+            rule.type === "color" ? "#rrggbb" : "",
+          );
+        }
+      }
+    }
+  } else {
+    addField(fields, "In", clip.source_in, step, (value) => {
+      const shift = (value - clip.source_in) / speed;
+      return edit({
+        op: "trim_head",
+        args: {
+          track: track.id,
+          clip_id: clip.id,
+          source_in: frames(value, fps),
+          timeline_start: frames(clip.start + shift, fps),
+        },
+      });
+    });
+    addField(fields, "Out", clip.source_out, step, (value) =>
+      edit({
+        op: "trim_clip",
+        args: {track: track.id, clip_id: clip.id, source_out: frames(value, fps)},
+      })
+    );
+    addField(fields, "Start", clip.start, step, (value) =>
+      edit({
+        op: "move_clip",
+        args: {track: track.id, clip_id: clip.id, timeline_start: frames(value, fps)},
+      })
+    );
+    addField(fields, "Speed", speed, .05, (value) =>
+      edit({
+        op: "set_speed",
+        args: {track: track.id, clip_id: clip.id, speed: Math.max(.25, Math.min(8, value))},
+      })
+    , 2);
+    if (track.kind === "audio") {
+      addField(fields, "Gain dB", clip.gain_db ?? 0, 1, (value) =>
+        edit({
+          op: "set_audio",
+          args: {track: track.id, clip_id: clip.id, gain_db: value},
+        })
+      , 1);
+      const duck = (key, value) => edit({
+        op: "set_duck",
         args: {track: track.id, clip_id: clip.id, [key]: value},
       });
-      addField(fields, "X", clip.x ?? 0, 1, (value) =>
-        layout("x", Math.round(value))
-      , 0);
-      addField(fields, "Y", clip.y ?? 0, 1, (value) =>
-        layout("y", Math.round(value))
-      , 0);
-      addField(fields, "Scale", clip.scale ?? 1, .05, (value) =>
-        layout("scale", Math.max(.01, Math.min(4, value)))
-      , 2);
-      addField(fields, "Opacity", clip.opacity ?? 1, .05, (value) =>
-        layout("opacity", Math.max(0, Math.min(1, value)))
-      , 2);
-    } else {
-      const transition = (key, value) => edit({
-        op: "set_transition",
-        args: {track: track.id, clip_id: clip.id, [key]: value},
-      });
-      addField(fields, "Transition", clip.transition_in ?? 0, step, (value) =>
-        transition("transition_in", Math.max(0, value))
-      );
-      addChoice(fields, "Blend", clip.transition_kind || "dissolve", ["dissolve", "wipe"], (value) =>
-        transition("transition_kind", value)
+      addField(fields, "Duck dB", clip.duck_db ?? 0, 1, (value) =>
+        duck("duck_db", Math.max(-40, Math.min(0, value)))
+      , 1);
+      addField(fields, "Duck pad", clip.duck_pad ?? 0, .05, (value) =>
+        duck("duck_pad", Math.max(0, Math.min(2, value)))
       );
     }
+  }
+  addField(fields, "Fade in", clip.fade_in ?? 0, step, (value) => fade("fade_in", value));
+  addField(fields, "Fade out", clip.fade_out ?? 0, step, (value) => fade("fade_out", value));
+  if (isGraphic || isOverlay) {
+    addField(fields, "X", clip.x ?? 0, 1, (value) =>
+      layout("x", Math.round(value))
+    , 0);
+    addField(fields, "Y", clip.y ?? 0, 1, (value) =>
+      layout("y", Math.round(value))
+    , 0);
+    addField(fields, "Scale", clip.scale ?? 1, .05, (value) =>
+      layout("scale", Math.max(.01, Math.min(4, value)))
+    , 2);
+    addField(fields, "Opacity", clip.opacity ?? 1, .05, (value) =>
+      layout("opacity", Math.max(0, Math.min(1, value)))
+    , 2);
+  } else if (track.kind === "video") {
+    const transition = (key, value) => edit({
+      op: "set_transition",
+      args: {track: track.id, clip_id: clip.id, [key]: value},
+    });
+    addField(fields, "Transition", clip.transition_in ?? 0, step, (value) =>
+      transition("transition_in", Math.max(0, value))
+    );
+    addChoice(fields, "Blend", clip.transition_kind || "dissolve", ["dissolve", "wipe"], (value) =>
+      transition("transition_kind", value)
+    );
   }
 }
 
@@ -1869,7 +1997,9 @@ function beginDrag(event, track, clip, lane) {
   const fps = latest.timeline.fps || 30;
   const startX = event.clientX;
   const barRect = bar.getBoundingClientRect();
-  const mode = startX - barRect.left < 8 ? "head" : barRect.right - startX < 8 ? "tail" : "body";
+  const mode = track.kind === "graphics"
+    ? "body"
+    : startX - barRect.left < 8 ? "head" : barRect.right - startX < 8 ? "tail" : "body";
   const speed = Number(clip.speed || 1);
   const origin = {
     start: clip.start, end: clip.end, media: clip.media,

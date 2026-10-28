@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Sequence
 
 from .duck import clip_windows
+from .graphics import GraphicError, materialize_graphics
 from .resolver import ResolvedClip, ResolvedTimeline
 from .timecode import frames_to_seconds, seconds_to_frames
 
@@ -164,10 +165,17 @@ def build_command(
     base_clips = timeline.tracks[base_id]
     overlay_clips = [
         clip for track_id in track_ids[1:] for clip in timeline.tracks[track_id]
+    ] + [
+        clip
+        for track_id in timeline.graphic_track_ids
+        for clip in timeline.tracks[track_id]
     ]
     if not base_clips:
         raise RenderError("the base video track has no clips")
     video_clips = base_clips + overlay_clips
+    graphic_media = {
+        clip.media_id for clip in overlay_clips if clip.kind == "graphic"
+    }
 
     fps = timeline.fps
     width, height = timeline.width, timeline.height
@@ -184,7 +192,7 @@ def build_command(
     audio_use: dict[str, int] = {}
     for clip in video_clips:
         video_use[clip.media_id] = video_use.get(clip.media_id, 0) + 1
-        if timeline.probes[clip.media_id].has_audio:
+        if clip.kind != "graphic" and timeline.probes[clip.media_id].has_audio:
             audio_use[clip.media_id] = audio_use.get(clip.media_id, 0) + 1
     for clip in audio_clips:
         audio_use[clip.media_id] = audio_use.get(clip.media_id, 0) + 1
@@ -331,7 +339,7 @@ def build_command(
         )
         composite = composite_out
 
-        if timeline.probes[clip.media_id].has_audio:
+        if clip.kind != "graphic" and timeline.probes[clip.media_id].has_audio:
             a_src = audio_pool[clip.media_id].pop(0)
             alabel = f"oa{index}"
             chain = (
@@ -385,7 +393,11 @@ def build_command(
         v_out = "vout"
 
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y"]
-    for path in input_paths.values():
+    for media_id, path in input_paths.items():
+        if media_id in graphic_media:
+            # VP9's alpha channel lives in side data that only libvpx decodes;
+            # the native decoder would turn every transparent pixel black.
+            cmd += ["-c:v", "libvpx-vp9"]
         cmd += ["-i", str(path)]
     subtitle_index = None
     if subtitles is not None:
@@ -423,6 +435,11 @@ def render(
 ) -> Path:
     output = output.resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        materialize_graphics(timeline)
+    except GraphicError as exc:
+        hint = f"\n  hint: {exc.hint}" if exc.hint else ""
+        raise RenderError(f"{exc}{hint}") from None
     cmd = build_command(timeline, output, proxy, subtitles=subtitles, speech=speech)
     result = subprocess.run(cmd, capture_output=True, text=True)
     if result.returncode != 0:

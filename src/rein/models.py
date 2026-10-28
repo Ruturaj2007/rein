@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from typing import Annotated, Literal, Union
+from typing import Annotated, Any, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -58,6 +58,39 @@ class VideoClip(BaseModel):
         return _validate_id(v)
 
 
+class GraphicClip(BaseModel):
+    """A procedural animation rendered by the Remotion sidecar.
+
+    Nothing in the project points at pixels: the composition and props are the
+    source, and the transparent WebM is a content-addressed cache entry.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["graphic"] = "graphic"
+    id: str
+    composition: str
+    props: dict[str, Any] = Field(default_factory=dict)
+    timeline_start: str = "0s"
+    duration: float = Field(default=3.0, gt=0.0, le=60.0)
+    fade_in: float = Field(default=0.0, ge=0.0)
+    fade_out: float = Field(default=0.0, ge=0.0)
+    x: int = 0
+    y: int = 0
+    scale: float = Field(default=1.0, gt=0.0, le=4.0)
+    opacity: float = Field(default=1.0, ge=0.0, le=1.0)
+
+    @field_validator("id")
+    @classmethod
+    def _check_id(cls, v: str) -> str:
+        return _validate_id(v)
+
+    @field_validator("composition")
+    @classmethod
+    def _check_composition(cls, v: str) -> str:
+        return _validate_id(v)
+
+
 class AudioClip(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -80,14 +113,16 @@ class AudioClip(BaseModel):
         return _validate_id(v)
 
 
-Clip = Annotated[Union[VideoClip, AudioClip], Field(discriminator="kind")]
+Clip = Annotated[
+    Union[VideoClip, AudioClip, GraphicClip], Field(discriminator="kind")
+]
 
 
 class Track(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: str
-    kind: Literal["video", "audio"]
+    kind: Literal["video", "audio", "graphics"]
     clips: list[Clip] = Field(default_factory=list)
 
     @field_validator("id")

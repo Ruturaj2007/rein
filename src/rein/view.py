@@ -23,7 +23,8 @@ def timeline_payload(project: Project, resolved: ResolvedTimeline) -> dict[str, 
             source = by_id.get(clip.clip_id)
             entry: dict[str, Any] = {
                 "id": clip.clip_id,
-                "media": clip.media_id,
+                "kind": clip.kind,
+                "media": clip.composition if clip.kind == "graphic" else clip.media_id,
                 "start": seconds(clip.timeline_start, resolved.fps),
                 "end": seconds(clip.timeline_end, resolved.fps),
                 "source_in": seconds(clip.source_in, resolved.fps),
@@ -31,8 +32,8 @@ def timeline_payload(project: Project, resolved: ResolvedTimeline) -> dict[str, 
                 "speed": clip.speed,
                 "fade_in": clip.fade_in,
                 "fade_out": clip.fade_out,
-                "anchor_in": source.source_in if source else None,
-                "anchor_out": source.source_out if source else None,
+                "anchor_in": getattr(source, "source_in", None) if source else None,
+                "anchor_out": getattr(source, "source_out", None) if source else None,
             }
             if clip.kind == "audio":
                 entry["gain_db"] = clip.gain_db
@@ -45,6 +46,12 @@ def timeline_payload(project: Project, resolved: ResolvedTimeline) -> dict[str, 
                 entry["y"] = clip.y
                 entry["scale"] = clip.scale
                 entry["opacity"] = clip.opacity
+            if clip.kind == "graphic":
+                entry["composition"] = clip.composition
+                entry["props"] = clip.props
+                entry["duration"] = seconds(clip.duration, resolved.fps)
+                entry["anchor_in"] = None
+                entry["anchor_out"] = None
             clips.append(entry)
         tracks.append({"id": track.id, "kind": track.kind, "clips": clips})
 

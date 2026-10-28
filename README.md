@@ -2,7 +2,7 @@
 
 A harness for LLM video editing. The LLM decides *what* to edit; rein owns *how* — deterministic timing, validated timelines, frame-accurate rendering, and an auditable edit history.
 
-v0.3 turns the engine into an editor: an agent loop over the timeline, word- and shot-accurate cut points from the media index, an append-only op log with undo, a live localhost preview, and an MCP server so any MCP client can drive it. v0.4 makes the preview a shared editing surface: drag clips, trim edges, and edit fields in the page, with every human edit validated, attributed, logged, and undoable exactly like the agent's. v0.5 adds the rest of the editorial vocabulary — transcript captions, per-clip speed, a beat grid with `beat:` cut anchors, review notes the agent can read, and an agent you can run from the preview page and approve edit by edit. v0.6 is the mix: fades that dip to black inside a cut, and music that steps back on its own whenever somebody talks. v0.7 is the rough cut: dead air disappears as one undoable edit per track, and v0.8 finishes the job with the filler words the transcript already knows about. v0.9 makes the cut itself editable: cross-dissolves and wipes centred on a join, rendered from handle frames so the timeline keeps its length. v0.10 stacks layers: the first video track is the full-frame bed, every later one is an overlay you can place, resize and fade over it, composited in FFmpeg.
+v0.3 turns the engine into an editor: an agent loop over the timeline, word- and shot-accurate cut points from the media index, an append-only op log with undo, a live localhost preview, and an MCP server so any MCP client can drive it. v0.4 makes the preview a shared editing surface: drag clips, trim edges, and edit fields in the page, with every human edit validated, attributed, logged, and undoable exactly like the agent's. v0.5 adds the rest of the editorial vocabulary — transcript captions, per-clip speed, a beat grid with `beat:` cut anchors, review notes the agent can read, and an agent you can run from the preview page and approve edit by edit. v0.6 is the mix: fades that dip to black inside a cut, and music that steps back on its own whenever somebody talks. v0.7 is the rough cut: dead air disappears as one undoable edit per track, and v0.8 finishes the job with the filler words the transcript already knows about. v0.9 makes the cut itself editable: cross-dissolves and wipes centred on a join, rendered from handle frames so the timeline keeps its length. v0.10 stacks layers: the first video track is the full-frame bed, every later one is an overlay you can place, resize and fade over it, composited in FFmpeg. v0.11 adds graphics as model state: titles and lower thirds are Remotion compositions with editable props, rendered once per content hash into transparent video and composited above every layer.
 
 ## Install
 
@@ -12,6 +12,14 @@ python3 -m venv .venv
 ```
 
 Requires `ffmpeg` and `ffprobe` on PATH. Media paths in a project file are relative to the project file. `rein index` downloads a Whisper model (`small.en`, about 460 MB) on first use; override with `REIN_WHISPER_MODEL`. The eval-gate tests also need macOS `say`.
+
+Procedural graphics need Node 18+ and a Chrome/Chromium install, and the sidecar's dependencies installed once:
+
+```
+cd graphics && npm install
+```
+
+Remotion renders the first appearance of each title or lower third; every later render of the same composition, props, duration, fps and canvas is served from the content-addressed cache. A project with no graphics clips needs neither Node nor Chrome.
 
 For the agent, set a TokenHarbor key in the environment or in a gitignored `.env`:
 
@@ -51,6 +59,8 @@ rein log      <project.json> [-n N]
 rein tighten  <project.json> --track v1 [--clip ID] [--what silences|fillers|both] [--min-gap 0.4] [--pad 0.1] [--filler-pad 0]
 rein transition <project.json> --track v1 --clip ID --seconds 0.6 [--kind dissolve|wipe]
 rein place   <project.json> --track v2 --clip ID [--x 960] [--y 540] [--scale 0.3] [--opacity 0.9]
+rein graphic <project.json> --list | --composition title [--props JSON] [--at 0.5s] [--duration 3] [--fade-in S] [--fade-out S] [--x PX] [--y PX] [--scale F] [--opacity F]
+rein graphic <project.json> --track graphics --clip ID [--composition C] [--props JSON] [--duration S]
 rein render   <project.json> [-o out.mp4] [--proxy] [--captions]
 rein captions <project.json> [-o cues.srt]
 rein demo     [--dir rein-demo]
@@ -107,6 +117,14 @@ A filmstrip assembled by `view_frames` around a scene cut in the test fixture:
         {"kind": "video", "id": "inset", "media": "a",
          "source_in": "2s", "source_out": "3s", "timeline_start": "4s",
          "x": 1312, "y": 72, "scale": 0.25, "opacity": 0.9}
+      ]
+    },
+    {
+      "id": "graphics", "kind": "graphics",
+      "clips": [
+        {"kind": "graphic", "id": "title", "composition": "title",
+         "props": {"text": "One take", "subtitle": "a deterministic edit"},
+         "timeline_start": "0.5s", "duration": 2.4, "fade_in": 0.3, "fade_out": 0.4}
       ]
     },
     {
@@ -191,6 +209,29 @@ canvas: 1920x1080
 The overlay is trimmed and speed-changed like any clip, fitted to its width (height follows the picture's aspect), given `opacity` as alpha, and stamped at `x,y`. Its audio is delayed to the same timeline position and mixed with the bed and the music, so a picture-in-picture with sound stays in sync and goes quiet with it. Fades on an overlay ramp alpha, so the layer appears out of and dissolves into the bed rather than darkening the picture. The bed and the mix are padded to the project duration, so an overlay that outlasts the bed still renders over black.
 
 The validator keeps the layer model honest: `BASE_TRACK_EMPTY` (the first video track needs a clip), `LAYOUT_ON_BASE` (the full-frame bed has nothing to composite over), and `TRANSITION_ON_OVERLAY` (transitions join clips on the bed; overlays are stamped one by one, not blended with what came before). Clips on one track still may not overlap each other, while different layers may share any part of the timeline. The `set_layout` tool and the inspector's X/Y/Scale/Opacity fields post the same op, and `rein place` is its command line.
+
+### Graphics
+
+A title or lower third is not footage: it is a Remotion composition plus props, stored as a `graphic` clip on a `graphics` track. The project never names a file of pixels — the composition id and the props are the source, so the text stays editable after it has been rendered.
+
+| Composition | Props |
+|---|---|
+| `title` | `text` (required, ≤120), `subtitle`, `accent` (`#rrggbb`) |
+| `lower-third` | `name` (required, ≤80), `role`, `accent`, `side` (`left` or `right`) |
+
+`rein graphic --list` prints the same table with defaults. Adding one creates the lane on first use and lays it above the picture:
+
+```
+$ rein graphic project.json --composition title --props '{"text": "One take", "subtitle": "a deterministic edit"}' --at 0.5s --duration 2.4 --fade-in 0.3
+graphics/c1: title  0.500-2.900s (2.400s)  {"text": "One take", "subtitle": "a deterministic edit", "accent": "#e8c37a"}
+canvas: 1920x1080
+```
+
+Props are validated and canonicalised before they enter the project: unknown keys and missing required text are refused with `GRAPHIC_PROP`, and an unknown composition is `UNKNOWN_COMPOSITION` with the built-in list in the hint. The first appearance of a given `(composition, props, duration, fps, canvas)` runs the sidecar once and writes a transparent VP9 WebM under `.rein/graphics/<sha256>.webm`; every later render of those pixels is a cache hit, and changing one word of text produces a new hash and re-renders only that clip. Remotion needs Node, Chrome and `npm install` once in `graphics/`; rendering a project without graphics never starts Node.
+
+The FFmpeg pass decodes graphic inputs with `libvpx-vp9` — the native decoder would drop the alpha channel and paint every transparent pixel black — then scales, fades alpha rather than black, applies `opacity`, and stamps the clip over every video layer for exactly its timeline span. Graphics carry no audio, sit above all video overlays, and cannot be trimmed or speed-changed because they have no source range: `set_graphic` changes the composition, props or on-screen duration, `move_clip` moves it, `set_fade` ramps it, and `set_layout` gives it x/y/scale/opacity. A project may hold one graphics track (`UNSUPPORTED_LAYOUT` otherwise), and a graphic on a video track (or a video on the graphics lane) is `TRACK_KIND_MISMATCH`. Undoing the first graphic leaves the empty lane in place, because the lane is a track, not part of the clip.
+
+In the preview, graphics lane clips carry a warm tint, their bar shows the composition and a property summary, and the inspector edits each composition prop as a labelled field (enum props become a picker), plus duration, fades and layout. Dragging a graphic body moves it; there are no trim handles, because there is nothing to trim.
 
 ### Ducking
 
@@ -294,8 +335,8 @@ captions: 2 cues -> .rein/captions.srt
 
 `rein agent` runs an OpenAI-compatible model (`deepseek-v4.1-flash` on TokenHarbor by default) against the timeline tools:
 
-- **Read:** `get_timeline`, `get_digest`, `search_transcript`, `get_context`, `get_shots`, `get_silences`, `get_beats`, `get_comments`, `view_frames`
-- **Edit:** `add_clip`, `trim_clip`, `trim_head`, `move_clip`, `remove_clip`, `set_speed`, `set_audio`, `set_fade`, `set_duck`, `set_transition`, `set_layout`, `cut_silences`, `cut_fillers`, `set_marker`, `remove_marker`, `add_comment`, `resolve_comment`, `undo`
+- **Read:** `get_timeline`, `get_digest`, `search_transcript`, `get_context`, `get_shots`, `get_silences`, `get_beats`, `get_comments`, `view_frames`, `list_compositions`
+- **Edit:** `add_clip`, `trim_clip`, `trim_head`, `move_clip`, `remove_clip`, `set_speed`, `set_audio`, `set_fade`, `set_duck`, `set_transition`, `set_layout`, `add_graphic`, `set_graphic`, `cut_silences`, `cut_fillers`, `set_marker`, `remove_marker`, `add_comment`, `resolve_comment`, `undo`
 - **Finish:** `finish`
 
 The system prompt forbids invented timestamps and requires reading the material first. Cut points come from word, shot and beat addresses; the model proposes, rein resolves.
@@ -336,7 +377,7 @@ $ rein agent edit/project.json "cut the pricing answer to its two best sentences
 
 `rein preview` serves a dashboard on `127.0.0.1:8765` (override with `--host/--port`). It shows the resolved timeline, markers, validation issues, recent edits, and a 360p proxy video. When `project.json` changes — from the agent, the CLI, or the page itself — the server re-renders in the background and the page swaps in the new cut.
 
-The page is also an editor. Click a clip (timeline or table) to open the inspector, drag a clip body to move it, drag an edge to trim it; use the inspector for exact in/out/start values, speed, audio gain, fade in/out, a transition on the incoming cut of a bed clip, X/Y/Scale/Opacity on an overlay clip, and, on a music clip, duck depth and padding. Fade ramps, transition hatches and the shaded duck windows draw on the clip bars, and overlay lanes are tinted so layers read apart from the bed. There is a Remove button for the selected clip, *Cut pauses* and *Cut fillers* buttons that tighten the selected clip — or the whole picture track when nothing is selected — through `/api/cut`, and an Undo button for the last edit, disabled once everything in the log is undone. Edits post as JSON to `/api/edit`, `/api/cut` and `/api/undo` and go through the same validated `EditSession` as every other author, recorded as `human` in the op log. Refused edits leave the project untouched and surface the issue code and message in the page. History keeps every record, dimming and striking through the ones a later undo rolled back. The server only accepts same-origin JSON requests.
+The page is also an editor. Click a clip (timeline or table) to open the inspector, drag a clip body to move it, drag an edge to trim it; use the inspector for exact in/out/start values, speed, audio gain, fade in/out, a transition on the incoming cut of a bed clip, X/Y/Scale/Opacity on an overlay clip, and, on a music clip, duck depth and padding. Selecting a graphic opens its composition props as labelled fields — enum props as a picker, colours as hex — together with duration, fades and layout; its bar carries a warm tint and a text summary, and dragging its body moves it without trim handles. Fade ramps, transition hatches and the shaded duck windows draw on the clip bars, and overlay and graphics lanes are tinted so layers read apart from the bed. There is a Remove button for the selected clip, *Cut pauses* and *Cut fillers* buttons that tighten the selected clip — or the whole picture track when nothing is selected — through `/api/cut`, and an Undo button for the last edit, disabled once everything in the log is undone. Edits post as JSON to `/api/edit`, `/api/cut` and `/api/undo` and go through the same validated `EditSession` as every other author, recorded as `human` in the op log. Refused edits leave the project untouched and surface the issue code and message in the page. History keeps every record, dimming and striking through the ones a later undo rolled back. The server only accepts same-origin JSON requests.
 
 Two more panels live on the same surface:
 
@@ -372,6 +413,7 @@ Everything under `.rein/` is gitignored; the directory is disposable except `ops
 .rein/ops.jsonl        append-only edit history
 .rein/comments.json    review notes, shared with the agent
 .rein/captions.srt     cues from the last `rein captions` / `render --captions`
+.rein/graphics/        content-addressed transparent WebM per graphic composition
 .rein/preview/         proxy render + poster
 ```
 
@@ -387,7 +429,7 @@ Everything under `.rein/` is gitignored; the directory is disposable except `ops
 - [x] v0.8 — filler words: `cut_fillers`, `--what both`, honest word-level reports, undo that steps back through history, History that shows reverted edits
 - [x] v0.9 — transitions: cross-dissolves and wipes centred on a join, handle validation, `set_transition` in the tools, CLI, inspector and overlay
 - [x] v0.10 — layers: stacked video tracks, per-clip x/y/scale/opacity, FFmpeg overlay compositing, overlay audio in the mix, `set_layout` / `rein place`
-- [ ] Remotion composition layer for procedural animation
+- [x] v0.11 — graphics: Remotion compositions as editable model state, transparent WebM cache, `add_graphic` / `set_graphic` / `rein graphic`, prop-aware inspector
 - [ ] macOS app shell (Tauri + React embedding Remotion Player)
 
-Known gaps: at most one audio (music) track, overlays are rectangle-in-rectangle pictures with no masks, corner radii or blend modes, and layout values are static per clip rather than animated over time; index quality on messy real-world audio is only tested on synthetic speech; captions are burned as a soft subtitle track rather than styled overlays, because the local ffmpeg has no libass; beat detection is tuned on synthetic clicks and music, and a speech-only file yields a weak grid (check `strength` before cutting on it); ducking is a hard knee on sentence spans — no sidechain look-ahead, no release curve, and a project with no indexed voice has nothing to duck under; transitions are two-way dissolves and wipes only, need unused frames on both sides of the cut, and cannot blend a clip trimmed flush to its media; tightening leaves a jump cut at every splice — which is what a tighten is for, and a smooth one needs a transition set afterwards — and a filler cut trusts word timings that are only accurate to about 50 ms, so an unusually long "um" can lose a frame of the next word; the agent loop is verified live against TokenHarbor's free `deepseek-v4.1-flash:free` tier on short narrated fixtures, not yet on long real footage.
+Known gaps: at most one audio (music) track, overlays are rectangle-in-rectangle pictures with no masks, corner radii or blend modes, and layout values are static per clip rather than animated over time; graphics ship with two compositions (`title`, `lower-third`), one graphics lane, and props that are static per clip — motion lives inside the Remotion component, not in the EDL — while the first render of each distinct graphic needs Node and Chrome; index quality on messy real-world audio is only tested on synthetic speech; captions are burned as a soft subtitle track rather than styled overlays, because the local ffmpeg has no libass; beat detection is tuned on synthetic clicks and music, and a speech-only file yields a weak grid (check `strength` before cutting on it); ducking is a hard knee on sentence spans — no sidechain look-ahead, no release curve, and a project with no indexed voice has nothing to duck under; transitions are two-way dissolves and wipes only, need unused frames on both sides of the cut, and cannot blend a clip trimmed flush to its media; tightening leaves a jump cut at every splice — which is what a tighten is for, and a smooth one needs a transition set afterwards — and a filler cut trusts word timings that are only accurate to about 50 ms, so an unusually long "um" can lose a frame of the next word; the agent loop is verified live against TokenHarbor's free `deepseek-v4.1-flash:free` tier on short narrated fixtures, not yet on long real footage.

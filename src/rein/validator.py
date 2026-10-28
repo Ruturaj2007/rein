@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+from .compositions import CompositionError, normalize_props
 from .media import MediaError, MediaProbe, probe as default_probe
 from .models import AudioClip, Project
 from .resolver import ResolveError, ResolvedTimeline, resolve
@@ -117,13 +118,21 @@ def validate(
             warn("EMPTY_TRACK", f"tracks[{track.id}]", "track has no clips")
         for clip in track.clips:
             cpath = f"tracks[{track.id}].clips[{clip.id}]"
-            expected = "video" if track.kind == "video" else "audio"
+            expected = {"video": "video", "audio": "audio", "graphics": "graphic"}[
+                track.kind
+            ]
             if clip.kind != expected:
                 err(
                     "TRACK_KIND_MISMATCH",
                     cpath,
                     f"{clip.kind} clip on a {track.kind} track",
                 )
+            if clip.kind == "graphic":
+                try:
+                    normalize_props(clip.composition, clip.props)
+                except CompositionError as exc:
+                    err(exc.code, cpath, exc.message)
+                continue
             if clip.media not in paths:
                 err(
                     "UNKNOWN_MEDIA",
@@ -156,6 +165,8 @@ def validate(
         )
     if len([t for t in project.tracks if t.kind == "audio"]) > 1:
         err("UNSUPPORTED_LAYOUT", "tracks", "v1 supports at most one audio (music) track")
+    if len([t for t in project.tracks if t.kind == "graphics"]) > 1:
+        err("UNSUPPORTED_LAYOUT", "tracks", "v1 supports at most one graphics track")
     if not any(c.kind == "video" for t in project.tracks for c in t.clips):
         err("NO_VIDEO_CLIPS", "tracks", "project has no video clips")
 
@@ -164,7 +175,9 @@ def validate(
 
     source_index = SourceIndex.open(base_dir)
     try:
-        resolved = resolve(project, paths, probes, source_index=source_index)
+        resolved = resolve(
+            project, paths, probes, source_index=source_index, base_dir=base_dir
+        )
     except ResolveError as exc:
         err(exc.code, exc.path, exc.message, exc.hint)
         return report

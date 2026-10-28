@@ -10,3 +10,5 @@ rein-demo/
 .env
 .env.*
 !.env.example
+graphics/node_modules/
+graphics/out/

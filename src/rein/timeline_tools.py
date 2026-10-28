@@ -19,6 +19,7 @@ from .comments import CommentError
 from .comments import add_comment as create_comment
 from .comments import read_comments
 from .comments import set_resolved as resolve_comment_record
+from .compositions import COMPOSITIONS, CompositionError, normalize_props
 from .cuts import filler_map
 from .cuts import min_keep_frames
 from .cuts import pause_map
@@ -193,6 +194,20 @@ class ToolBox:
         return view_frames(
             self.project_path, media, _float_or_none(at_s) or 0.0, count=_int(count, 4)
         )
+
+    def list_compositions(self) -> dict[str, Any]:
+        """The built-in graphic compositions and the props each one accepts."""
+        return {
+            "compositions": [
+                {
+                    "id": name,
+                    "label": spec["label"],
+                    "description": spec["description"],
+                    "props": spec["props"],
+                }
+                for name, spec in COMPOSITIONS.items()
+            ]
+        }
 
     # -- edits -------------------------------------------------------------
 
@@ -402,6 +417,83 @@ class ToolBox:
         if len(args) == 2:
             raise ToolError("BAD_ARGS", "set_layout needs x, y, scale or opacity")
         return self._edit("set_layout", args)
+
+    def set_graphic(
+        self,
+        track: str,
+        clip_id: str,
+        composition: Any = None,
+        props: Any = None,
+        duration: Any = None,
+    ) -> dict[str, Any]:
+        """Rewrite a graphic's composition, props or on-screen duration."""
+        args: dict[str, Any] = {"track": track, "clip_id": clip_id}
+        if composition is not None:
+            if not isinstance(composition, str) or not composition.strip():
+                raise ToolError("BAD_ARGS", "composition must be a non-empty string")
+            args["composition"] = composition.strip()
+        if props is not None:
+            if not isinstance(props, dict):
+                raise ToolError("BAD_ARGS", "props must be an object")
+            args["props"] = props
+        if duration is not None:
+            args["duration"] = _float_or_none(duration)
+        if len(args) == 2:
+            raise ToolError("BAD_ARGS", "set_graphic needs composition, props or duration")
+        return self._edit("set_graphic", args)
+
+    def add_graphic(
+        self,
+        composition: Any,
+        props: Any = None,
+        track: Any = None,
+        timeline_start: Any = "auto",
+        duration: Any = 3.0,
+        fade_in: Any = None,
+        fade_out: Any = None,
+        x: Any = None,
+        y: Any = None,
+        scale: Any = None,
+        opacity: Any = None,
+    ) -> dict[str, Any]:
+        """Add a procedural graphic (title, lower third) above the picture."""
+        if not isinstance(composition, str) or not composition.strip():
+            raise ToolError("BAD_ARGS", "composition must be one of the ids from list_compositions")
+        try:
+            canonical = normalize_props(composition.strip(), props)
+        except CompositionError as exc:
+            raise ToolError(exc.code, exc.message) from None
+        project = load_project(self.project_path)
+        if track is None:
+            existing = next(
+                (item for item in project.tracks if item.kind == "graphics"), None
+            )
+            track = existing.id if existing is not None else "graphics"
+        seconds = _float_or_none(duration)
+        if seconds is None or seconds <= 0:
+            raise ToolError("BAD_ARGS", "duration is a number of seconds above 0")
+        clip: dict[str, Any] = {
+            "kind": "graphic",
+            "id": self._next_clip_id(),
+            "composition": composition.strip(),
+            "props": canonical,
+            "timeline_start": _anchor(timeline_start, "auto"),
+            "duration": seconds,
+        }
+        for key, value in (("fade_in", fade_in), ("fade_out", fade_out)):
+            if value is not None:
+                clip[key] = _float_or_none(value)
+        for key, value in (("x", x), ("y", y)):
+            if value is not None:
+                clip[key] = _whole(value, key)
+        for key, value in (("scale", scale), ("opacity", opacity)):
+            if value is not None:
+                clip[key] = _float_or_none(value)
+        return self._edit(
+            "add_graphic",
+            {"track": track, "clip": clip},
+            note=f"add {composition.strip()} graphic",
+        )
 
     def set_duck(
         self,
@@ -702,6 +794,7 @@ class ToolBox:
             "get_silences": self.silences,
             "get_beats": self.beats,
             "view_frames": self.frames,
+            "list_compositions": self.list_compositions,
             "get_comments": self.get_comments,
             "add_clip": self.add_clip,
             "trim_clip": self.trim_clip,
@@ -713,6 +806,8 @@ class ToolBox:
             "set_fade": self.set_fade,
             "set_transition": self.set_transition,
             "set_layout": self.set_layout,
+            "add_graphic": self.add_graphic,
+            "set_graphic": self.set_graphic,
             "set_duck": self.set_duck,
             "cut_silences": self.cut_silences,
             "cut_fillers": self.cut_fillers,
@@ -862,6 +957,12 @@ def tool_schemas(include_edits: bool = True) -> list[dict[str, Any]]:
                 },
                 ["media", "at_s"],
             ),
+        },
+        {
+            "name": "list_compositions",
+            "description": "List the built-in procedural graphics (title, lower-third) and the "
+            "props each accepts, with defaults. Call before add_graphic.",
+            "parameters": _object({}),
         },
         {
             "name": "get_comments",
@@ -1060,14 +1161,15 @@ def tool_schemas(include_edits: bool = True) -> list[dict[str, Any]]:
         },
         {
             "name": "set_layout",
-            "description": "Place, resize or fade a clip on an overlay video track: x/y are "
-            "canvas pixels from the top-left, scale is the clip's width as a fraction of the "
-            "canvas (1 = full width), opacity blends it over the layers beneath. The first "
-            "video track is the full-frame bed and has no layout. Overlay clips are drawn in "
-            "track order, after the base, only during their own timeline span.",
+            "description": "Place, resize or fade a clip on an overlay video track or a graphics "
+            "track: x/y are canvas pixels from the top-left, scale is the clip's width as a "
+            "fraction of the canvas (1 = full width), opacity blends it over the layers beneath. "
+            "The first video track is the full-frame bed and has no layout. Overlays are drawn "
+            "in track order after the base, and graphics above every video overlay, only during "
+            "their own timeline span.",
             "parameters": _object(
                 {
-                    "track": _string("overlay video track id"),
+                    "track": _string("overlay video or graphics track id"),
                     "clip_id": _string("clip id"),
                     "x": {"type": "integer", "description": "pixels from the left edge"},
                     "y": {"type": "integer", "description": "pixels from the top edge"},
@@ -1082,6 +1184,72 @@ def tool_schemas(include_edits: bool = True) -> list[dict[str, Any]]:
                         "minimum": 0,
                         "maximum": 1,
                         "description": "1 solid, 0 invisible",
+                    },
+                },
+                ["track", "clip_id"],
+            ),
+        },
+        {
+            "name": "add_graphic",
+            "description": "Add a procedural graphic above the picture: a title or lower third "
+            "rendered from a Remotion composition and cached as transparent video. The graphics "
+            "lane is created on first use. Props come from list_compositions; text is real text, "
+            "not baked pixels, so it stays editable. " + _ANCHOR_DOC,
+            "parameters": _object(
+                {
+                    "composition": _string("composition id from list_compositions, e.g. 'title'"),
+                    "props": {
+                        "type": "object",
+                        "description": "composition props, e.g. {\"text\": \"One take\", "
+                        "\"subtitle\": \"a deterministic edit\"}",
+                    },
+                    "track": _string(
+                        "graphics track id (default: the existing one, or 'graphics')"
+                    ),
+                    "timeline_start": _string("timeline anchor (default 'auto')"),
+                    "duration": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 60,
+                        "description": "seconds on screen (default 3)",
+                    },
+                    "fade_in": {"type": "number", "minimum": 0, "description": "seconds"},
+                    "fade_out": {"type": "number", "minimum": 0, "description": "seconds"},
+                    "x": {"type": "integer", "description": "pixels from the canvas left edge"},
+                    "y": {"type": "integer", "description": "pixels from the canvas top edge"},
+                    "scale": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 4,
+                        "description": "width as a fraction of the canvas",
+                    },
+                    "opacity": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1,
+                        "description": "1 solid, 0 invisible",
+                    },
+                },
+                ["composition"],
+            ),
+        },
+        {
+            "name": "set_graphic",
+            "description": "Change a graphic's composition, props or on-screen duration. Props "
+            "replace the old object, so pass the full set the composition expects "
+            "(list_compositions shows the rules). Layout is set_layout; fades are set_fade; "
+            "position on the timeline is move_clip.",
+            "parameters": _object(
+                {
+                    "track": _string("graphics track id"),
+                    "clip_id": _string("graphic clip id"),
+                    "composition": _string("new composition id"),
+                    "props": {"type": "object", "description": "the full prop object"},
+                    "duration": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 60,
+                        "description": "seconds on screen",
                     },
                 },
                 ["track", "clip_id"],

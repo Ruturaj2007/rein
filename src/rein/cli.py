@@ -107,13 +107,21 @@ def cmd_inspect(args) -> int:
     print(f"{'track':<8} {'clip':<10} {'kind':<6} {'start':>9} {'end':>9} {'dur':>9}  media")
     for track in project.tracks:
         for clip in timeline.tracks[track.id]:
+            media = clip.composition if clip.kind == "graphic" else clip.media_id
+            source = (
+                f"  props {json.dumps(clip.props, ensure_ascii=False)}"
+                if clip.kind == "graphic"
+                else (
+                    f" (source {format_time(clip.source_in, timeline.fps)}"
+                    f"-{format_time(clip.source_out, timeline.fps)}){_clip_fx(clip)}"
+                )
+            )
             print(
                 f"{track.id:<8} {clip.clip_id:<10} {clip.kind:<6} "
                 f"{format_time(clip.timeline_start, timeline.fps):>9} "
                 f"{format_time(clip.timeline_end, timeline.fps):>9} "
                 f"{format_time(clip.duration, timeline.fps):>9}  "
-                f"{clip.media_id} (source {format_time(clip.source_in, timeline.fps)}"
-                f"-{format_time(clip.source_out, timeline.fps)}){_clip_fx(clip)}"
+                f"{media}{source}"
             )
     if timeline.markers:
         print()
@@ -247,6 +255,14 @@ def _print_timeline_payload(timeline: dict | None) -> None:
                 extra += f"  gain {clip['gain_db']:+.1f} dB"
                 if clip.get("duck_db"):
                     extra += f"  duck {clip['duck_db']:+.1f} dB (pad {clip['duck_pad']:g}s)"
+            if clip.get("kind") == "graphic":
+                props = json.dumps(clip.get("props") or {}, ensure_ascii=False)
+                print(
+                    f"  {track['id']:<6} {clip['id']:<6} "
+                    f"{clip['start']:>7.3f}-{clip['end']:<7.3f}s  "
+                    f"{clip['media']} {props}{extra}"
+                )
+                continue
             print(
                 f"  {track['id']:<6} {clip['id']:<6} "
                 f"{clip['start']:>7.3f}-{clip['end']:<7.3f}s  "
@@ -563,7 +579,137 @@ def cmd_place(args) -> int:
     return 0
 
 
-def _run(cmd: list[str]) -> None:
+def _print_compositions(compositions: list[dict]) -> None:
+    for item in compositions:
+        print(f"{item['id']:<12} {item['label']}")
+        print(f"             {item['description']}")
+        for name, rule in item["props"].items():
+            requirement = "required" if rule.get("required") else f"default {rule.get('default')!r}"
+            kind = rule["type"]
+            if kind == "enum":
+                kind = " | ".join(rule["values"])
+            print(f"             {name:<10} {kind:<16} {requirement}")
+        print()
+
+
+def _graphic_result(result: dict, *, composition: str, clip_id: str | None = None) -> int:
+    if not result.get("ok"):
+        error = result.get("error") or {}
+        print(
+            f"graphic failed: {error.get('code', 'ERROR')}: {error.get('message', '')}",
+            file=sys.stderr,
+        )
+        if error.get("hint"):
+            print(f"  hint: {error['hint']}", file=sys.stderr)
+        return 1
+    timeline = result["timeline"]
+    found = next(
+        (
+            (track, clip)
+            for track in timeline["tracks"]
+            if track["kind"] == "graphics"
+            for clip in track["clips"]
+            if clip["id"] == clip_id
+        ),
+        None,
+    )
+    if found is None:
+        print(f"graphic {composition}: saved")
+        return 0
+    track, clip = found
+    props = json.dumps(clip.get("props") or {}, ensure_ascii=False)
+    print(
+        f"{track['id']}/{clip['id']}: {clip['media']}  "
+        f"{clip['start']:.3f}-{clip['end']:.3f}s ({clip['duration']:.3f}s)  {props}"
+    )
+    print(f"canvas: {timeline.get('width', '?')}x{timeline.get('height', '?')}")
+    return 0
+
+
+def cmd_graphic(args) -> int:
+    path = Path(args.project)
+    session = EditSession(path, author="human")
+    toolbox = ToolBox(path, session, probe_fn=session.probe_fn)
+
+    if args.list:
+        result = toolbox.call("list_compositions")
+        if not result.get("ok"):
+            error = result.get("error") or {}
+            print(f"graphic failed: {error.get('code', 'ERROR')}: {error.get('message', '')}", file=sys.stderr)
+            return 1
+        _print_compositions(result["compositions"])
+        return 0
+
+    props = None
+    if args.props is not None:
+        try:
+            props = json.loads(args.props)
+        except json.JSONDecodeError as exc:
+            print(f"graphic failed: BAD_ARGS: --props is not valid JSON: {exc}", file=sys.stderr)
+            return 2
+        if not isinstance(props, dict):
+            print("graphic failed: BAD_ARGS: --props must be a JSON object", file=sys.stderr)
+            return 2
+
+    if args.clip:
+        if not args.track:
+            print("graphic failed: BAD_ARGS: --clip needs --track", file=sys.stderr)
+            return 1
+        call: dict = {"track": args.track, "clip_id": args.clip}
+        if args.composition:
+            call["composition"] = args.composition
+        if props is not None:
+            call["props"] = props
+        if args.duration is not None:
+            call["duration"] = args.duration
+        if len(call) == 2:
+            print(
+                "graphic failed: BAD_ARGS: pass --composition, --props or --duration to edit",
+                file=sys.stderr,
+            )
+            return 1
+        result = toolbox.call("set_graphic", call)
+        return _graphic_result(
+            result, composition=args.composition or "graphic", clip_id=args.clip
+        )
+
+    if not args.composition:
+        print(
+            "graphic failed: BAD_ARGS: name a composition, or run `rein graphic PROJECT --list`",
+            file=sys.stderr,
+        )
+        return 1
+    call = {
+        "composition": args.composition,
+        "props": props if props is not None else {},
+        "duration": args.duration if args.duration is not None else 3.0,
+    }
+    for key in ("track",):
+        value = getattr(args, key)
+        if value is not None:
+            call[key] = value
+    if args.at:
+        call["timeline_start"] = args.at
+    for key in ("fade_in", "fade_out", "x", "y", "scale", "opacity"):
+        value = getattr(args, key)
+        if value is not None:
+            call[key] = value
+    result = toolbox.call("add_graphic", call)
+    # clips are appended to the lane, so the new one is the last on it
+    clip_id = None
+    if result.get("ok"):
+        clips = [
+            clip
+            for track in result["timeline"]["tracks"]
+            if track["kind"] == "graphics"
+            for clip in track["clips"]
+        ]
+        if clips:
+            clip_id = clips[-1]["id"]
+    return _graphic_result(result, composition=args.composition, clip_id=clip_id)
+
+
+
     result = subprocess.run(cmd, capture_output=True, text=True)
     if result.returncode != 0:
         raise RuntimeError(f"command failed: {' '.join(cmd)}\n{result.stderr[-2000:]}")
@@ -722,6 +868,23 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--scale", type=float, help="width as a fraction of the canvas, e.g. 0.3")
     p.add_argument("--opacity", type=float, help="0 invisible, 1 solid")
     p.set_defaults(func=cmd_place)
+
+    p = sub.add_parser("graphic", help="add or edit a procedural title or lower third")
+    p.add_argument("project")
+    p.add_argument("--list", action="store_true", help="list built-in compositions and props")
+    p.add_argument("--composition", help="composition id, e.g. title or lower-third")
+    p.add_argument("--props", help="props as a JSON object, e.g. '{\"text\": \"One take\"}'")
+    p.add_argument("--track", help="graphics track id (default: the existing lane)")
+    p.add_argument("--clip", help="edit this graphic clip instead of adding one")
+    p.add_argument("--at", help="timeline anchor for a new graphic (default: auto)")
+    p.add_argument("--duration", type=float, help="seconds on screen (default 3)")
+    p.add_argument("--fade-in", type=float, dest="fade_in", help="seconds")
+    p.add_argument("--fade-out", type=float, dest="fade_out", help="seconds")
+    p.add_argument("--x", type=int, help="pixels from the canvas left edge")
+    p.add_argument("--y", type=int, help="pixels from the canvas top edge")
+    p.add_argument("--scale", type=float, help="width as a fraction of the canvas")
+    p.add_argument("--opacity", type=float, help="0 invisible, 1 solid")
+    p.set_defaults(func=cmd_graphic)
 
     p = sub.add_parser("render", help="render a project to mp4")
     p.add_argument("project")

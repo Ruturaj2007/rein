@@ -1,0 +1,22 @@
+{
+  "name": "rein-graphics",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Remotion sidecar for rein's procedural graphics track",
+  "scripts": {
+    "studio": "remotion studio src/index.ts",
+    "render:title": "remotion render src/index.ts ReinTitle out/title.webm --codec=vp9 --pixel-format=yuva420p --image-format=png --muted",
+    "render:lower-third": "remotion render src/index.ts ReinLowerThird out/lower-third.webm --codec=vp9 --pixel-format=yuva420p --image-format=png --muted"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.539",
+    "react": "19.1.0",
+    "react-dom": "19.1.0",
+    "remotion": "4.0.539"
+  },
+  "devDependencies": {
+    "@types/react": "19.1.0",
+    "@types/react-dom": "19.1.0",
+    "typescript": "^5.6.0"
+  }
+}

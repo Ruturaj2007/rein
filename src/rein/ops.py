@@ -20,6 +20,7 @@ TRANSITION_FIELDS = ("transition_in", "transition_kind")
 TRANSITION_KINDS = ("dissolve", "wipe")
 LAYOUT_FIELDS = ("x", "y", "scale", "opacity")
 LAYOUT_DEFAULTS = {"x": 0, "y": 0, "scale": 1.0, "opacity": 1.0}
+GRAPHIC_FIELDS = ("composition", "props", "duration")
 
 
 def _replacement_clips(
@@ -75,6 +76,16 @@ def _clip(track: dict[str, Any], clip_id: str) -> dict[str, Any]:
     return track["clips"][_clip_index(track, clip_id)]
 
 
+def _refuse_graphic_trim(clip: dict[str, Any]) -> None:
+    if clip.get("kind") == "graphic":
+        raise OpError(
+            "BAD_ARGS",
+            "graphic clips have no source range, so they cannot be trimmed",
+            "use set_graphic duration to change how long it stays on screen, "
+            "and move_clip to place it",
+        )
+
+
 def _require_clip_args(args: dict[str, Any]) -> tuple[str, str]:
     track_id = args.get("track")
     clip_id = args.get("clip_id")
@@ -92,6 +103,18 @@ def build_inverse(doc: dict[str, Any], op: str, args: dict[str, Any]) -> dict[st
         _track(doc, track_id)
         return {"op": "remove_clip", "args": {"track": track_id, "clip_id": clip["id"]}}
 
+    if op == "add_graphic":
+        track_id, clip = args.get("track"), args.get("clip")
+        if not isinstance(track_id, str) or not isinstance(clip, dict):
+            raise OpError("BAD_ARGS", "track and clip are required")
+        if clip.get("kind") != "graphic":
+            raise OpError("BAD_ARGS", "add_graphic needs a graphic clip")
+        if "id" not in clip:
+            raise OpError("BAD_ARGS", "clip needs an id")
+        # a missing graphics track is created by the forward op; undo removes
+        # the clip and leaves the (now empty) lane in place
+        return {"op": "remove_clip", "args": {"track": track_id, "clip_id": clip["id"]}}
+
     if op == "remove_clip":
         track_id, clip_id = _require_clip_args(args)
         track = _track(doc, track_id)
@@ -104,6 +127,7 @@ def build_inverse(doc: dict[str, Any], op: str, args: dict[str, Any]) -> dict[st
     if op == "trim_clip":
         track_id, clip_id = _require_clip_args(args)
         clip = _clip(_track(doc, track_id), clip_id)
+        _refuse_graphic_trim(clip)
         return {
             "op": "trim_clip",
             "args": {
@@ -129,6 +153,7 @@ def build_inverse(doc: dict[str, Any], op: str, args: dict[str, Any]) -> dict[st
     if op == "trim_head":
         track_id, clip_id = _require_clip_args(args)
         clip = _clip(_track(doc, track_id), clip_id)
+        _refuse_graphic_trim(clip)
         return {
             "op": "trim_head",
             "args": {
@@ -142,6 +167,12 @@ def build_inverse(doc: dict[str, Any], op: str, args: dict[str, Any]) -> dict[st
     if op == "set_speed":
         track_id, clip_id = _require_clip_args(args)
         clip = _clip(_track(doc, track_id), clip_id)
+        if clip.get("kind") == "graphic":
+            raise OpError(
+                "BAD_ARGS",
+                "graphic clips play at a fixed rate",
+                "use set_graphic duration to change how long a graphic stays on screen",
+            )
         if "speed" not in args:
             raise OpError("BAD_ARGS", "set_speed needs speed")
         return {
@@ -208,8 +239,8 @@ def build_inverse(doc: dict[str, Any], op: str, args: dict[str, Any]) -> dict[st
     if op == "set_layout":
         track_id, clip_id = _require_clip_args(args)
         clip = _clip(_track(doc, track_id), clip_id)
-        if clip.get("kind") != "video":
-            raise OpError("BAD_ARGS", f"clip {clip_id!r} is not a video clip")
+        if clip.get("kind") not in ("video", "graphic"):
+            raise OpError("BAD_ARGS", f"clip {clip_id!r} is not a video or graphic clip")
         fields = {
             key: clip.get(key, LAYOUT_DEFAULTS[key]) for key in LAYOUT_FIELDS if key in args
         }
@@ -217,6 +248,21 @@ def build_inverse(doc: dict[str, Any], op: str, args: dict[str, Any]) -> dict[st
             raise OpError("BAD_ARGS", f"set_layout needs one of {', '.join(LAYOUT_FIELDS)}")
         return {
             "op": "set_layout",
+            "args": {"track": track_id, "clip_id": clip_id, **fields},
+        }
+
+    if op == "set_graphic":
+        track_id, clip_id = _require_clip_args(args)
+        clip = _clip(_track(doc, track_id), clip_id)
+        if clip.get("kind") != "graphic":
+            raise OpError("BAD_ARGS", f"clip {clip_id!r} is not a graphic clip")
+        fields = {
+            key: copy.deepcopy(clip.get(key)) for key in GRAPHIC_FIELDS if key in args
+        }
+        if not fields:
+            raise OpError("BAD_ARGS", f"set_graphic needs one of {', '.join(GRAPHIC_FIELDS)}")
+        return {
+            "op": "set_graphic",
             "args": {"track": track_id, "clip_id": clip_id, **fields},
         }
 
@@ -254,6 +300,40 @@ def apply_op(doc: dict[str, Any], op: str, args: dict[str, Any]) -> None:
             track["clips"].insert(int(index), dict(clip))
         return
 
+    if op == "add_graphic":
+        track_id, clip = args.get("track"), args.get("clip")
+        if not isinstance(track_id, str) or not isinstance(clip, dict):
+            raise OpError("BAD_ARGS", "track and clip are required")
+        if clip.get("kind") != "graphic":
+            raise OpError("BAD_ARGS", "add_graphic needs a graphic clip")
+        if "id" not in clip:
+            raise OpError("BAD_ARGS", "clip needs an id")
+        track = next((item for item in doc.get("tracks", []) if item["id"] == track_id), None)
+        if track is None:
+            created = {"id": track_id, "kind": "graphics", "clips": []}
+            # keep the graphics lane with the picture tracks, above the bed but
+            # before the music, so get_timeline reads top-down like the frame
+            index = next(
+                (
+                    number
+                    for number, item in enumerate(doc.get("tracks", []))
+                    if item.get("kind") == "audio"
+                ),
+                len(doc.get("tracks", [])),
+            )
+            doc.setdefault("tracks", []).insert(index, created)
+            track = created
+        elif track.get("kind") != "graphics":
+            raise OpError(
+                "BAD_ARGS",
+                f"track {track_id!r} is a {track.get('kind')} track, not a graphics track",
+                "graphics need a track with kind 'graphics'",
+            )
+        if any(item["id"] == clip["id"] for item in track["clips"]):
+            raise OpError("DUP_CLIP_ID", f"clip id {clip['id']!r} already exists")
+        track["clips"].append(dict(clip))
+        return
+
     if op == "remove_clip":
         track_id, clip_id = _require_clip_args(args)
         track = _track(doc, track_id)
@@ -265,6 +345,7 @@ def apply_op(doc: dict[str, Any], op: str, args: dict[str, Any]) -> None:
         if "source_in" not in args and "source_out" not in args:
             raise OpError("BAD_ARGS", "trim_clip needs source_in and/or source_out")
         clip = _clip(_track(doc, track_id), clip_id)
+        _refuse_graphic_trim(clip)
         for key in ("source_in", "source_out"):
             if key in args:
                 clip[key] = args[key]
@@ -288,6 +369,7 @@ def apply_op(doc: dict[str, Any], op: str, args: dict[str, Any]) -> None:
                 "trim_head needs source_in and timeline_start time strings",
             )
         clip = _clip(_track(doc, track_id), clip_id)
+        _refuse_graphic_trim(clip)
         clip["source_in"] = source_in
         clip["timeline_start"] = start
         return
@@ -297,7 +379,14 @@ def apply_op(doc: dict[str, Any], op: str, args: dict[str, Any]) -> None:
         speed = args.get("speed")
         if not isinstance(speed, (int, float)) or speed < 0.25 or speed > 8:
             raise OpError("BAD_ARGS", "speed must be a number from 0.25 to 8")
-        _clip(_track(doc, track_id), clip_id)["speed"] = float(speed)
+        clip = _clip(_track(doc, track_id), clip_id)
+        if clip.get("kind") == "graphic":
+            raise OpError(
+                "BAD_ARGS",
+                "graphic clips play at a fixed rate",
+                "use set_graphic duration to change how long a graphic stays on screen",
+            )
+        clip["speed"] = float(speed)
         return
 
     if op == "set_audio":
@@ -383,8 +472,8 @@ def apply_op(doc: dict[str, Any], op: str, args: dict[str, Any]) -> None:
     if op == "set_layout":
         track_id, clip_id = _require_clip_args(args)
         clip = _clip(_track(doc, track_id), clip_id)
-        if clip.get("kind") != "video":
-            raise OpError("BAD_ARGS", f"clip {clip_id!r} is not a video clip")
+        if clip.get("kind") not in ("video", "graphic"):
+            raise OpError("BAD_ARGS", f"clip {clip_id!r} is not a video or graphic clip")
         changed = False
         for key in ("x", "y"):
             if key not in args:
@@ -420,6 +509,38 @@ def apply_op(doc: dict[str, Any], op: str, args: dict[str, Any]) -> None:
             changed = True
         if not changed:
             raise OpError("BAD_ARGS", f"set_layout needs one of {', '.join(LAYOUT_FIELDS)}")
+        return
+
+    if op == "set_graphic":
+        track_id, clip_id = _require_clip_args(args)
+        clip = _clip(_track(doc, track_id), clip_id)
+        if clip.get("kind") != "graphic":
+            raise OpError("BAD_ARGS", f"clip {clip_id!r} is not a graphic clip")
+        changed = False
+        if "composition" in args:
+            composition = args["composition"]
+            if not isinstance(composition, str) or not composition.strip():
+                raise OpError("BAD_ARGS", "composition must be a non-empty string")
+            clip["composition"] = composition.strip()
+            changed = True
+        if "props" in args:
+            props = args["props"]
+            if not isinstance(props, dict):
+                raise OpError("BAD_ARGS", "props must be an object")
+            clip["props"] = copy.deepcopy(props)
+            changed = True
+        if "duration" in args:
+            duration = args["duration"]
+            if (
+                isinstance(duration, bool)
+                or not isinstance(duration, (int, float))
+                or not 0 < duration <= 60
+            ):
+                raise OpError("BAD_ARGS", "duration is a number of seconds above 0 and at most 60")
+            clip["duration"] = float(duration)
+            changed = True
+        if not changed:
+            raise OpError("BAD_ARGS", f"set_graphic needs one of {', '.join(GRAPHIC_FIELDS)}")
         return
 
     if op == "replace_clips":
