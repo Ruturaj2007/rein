@@ -88,3 +88,31 @@ def pause_map(
             ]
             for media in media_ids
         }
+
+
+def filler_map(
+    project_path: str | Path, media_ids: Iterable[str]
+) -> dict[str, list[tuple[int, int, str]]]:
+    """Indexed filler words per media as (start_ms, end_ms, word).
+
+    The index already flags these (`is_filler`), so a filler cut is the same
+    span maths as a pause cut with a different list of things to drop.
+
+    The word is the normalised form, not the transcript token: ASR writes the
+    same hesitation as "Um," or "um," and a cut report is a claim about the
+    speech, so it should read the same way both times.
+    """
+    from .tools import _open
+
+    with _open(project_path) as (_project, conn, _base):
+        return {
+            media: [
+                (row["start_ms"], row["end_ms"], row["norm"] or row["text"])
+                for row in conn.execute(
+                    "SELECT start_ms, end_ms, text, norm FROM words "
+                    "WHERE media_id = ? AND is_filler = 1 ORDER BY idx",
+                    (media,),
+                )
+            ]
+            for media in media_ids
+        }

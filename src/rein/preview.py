@@ -253,6 +253,14 @@ class PreviewState:
             errors.insert(0, {"code": "PROJECT_UNREADABLE", "path": str(self.project_path), "message": self._load_error})
 
         try:
+            log = read_log(self.project_path)
+            # An undo does not delete its record, it names it: a record is rolled back
+            # when some later record's "undoes" points at its seq.
+            rolled_back = {record["undoes"] for record in log if "undoes" in record}
+            can_undo = any(
+                "undoes" not in record and record.get("seq") not in rolled_back
+                for record in log
+            )
             ops = [
                 {
                     "seq": record.get("seq"),
@@ -261,8 +269,10 @@ class PreviewState:
                     "op": record.get("op"),
                     "args": record.get("args"),
                     "note": record.get("note"),
+                    "undoes": record.get("undoes"),
+                    "rolled_back": record.get("seq") in rolled_back,
                 }
-                for record in read_log(self.project_path)[-10:][::-1]
+                for record in log[-10:][::-1]
             ]
         except SessionError as exc:
             ops = []
@@ -296,6 +306,7 @@ class PreviewState:
             "issues": {"errors": errors, "warnings": warnings},
             "preview": preview,
             "ops": ops,
+            "can_undo": can_undo,
             "comments": comments,
             "agent": self.agent.snapshot(),
         }
@@ -438,6 +449,10 @@ def make_handler(state: PreviewState):
             payload = self._guarded_payload()
             if payload is None:
                 return
+            what = payload.get("what", "silences")
+            if what not in ("silences", "fillers"):
+                self.send_error(400, "what must be 'silences' or 'fillers'")
+                return
             args: dict[str, Any] = {}
             for key in ("track", "clip_id", "min_gap", "pad"):
                 if key in payload:
@@ -450,9 +465,12 @@ def make_handler(state: PreviewState):
             ):
                 self.send_error(400, "clip_id must be a string or null")
                 return
+            if what == "fillers":
+                args.pop("min_gap", None)
             try:
                 session = EditSession(state.project_path, author="human")
-                result = ToolBox(state.project_path, session).call("cut_silences", args)
+                tool = "cut_fillers" if what == "fillers" else "cut_silences"
+                result = ToolBox(state.project_path, session).call(tool, args)
             except (ProjectFileError, SessionError) as exc:
                 result = {"ok": False, "error": {"code": "CUT_FAILED", "message": str(exc)}}
             status = 200 if result.get("ok") else 409
@@ -835,6 +853,9 @@ PAGE = """<!doctype html>
     text-transform: uppercase; color: var(--text-faint);
   }
   .history .opmeta .sep { margin: 0 6px; opacity: .5; }
+  /* a rolled-back edit stays in the log; it just stops speaking as loudly */
+  .history li.rolled .what { color: var(--text-faint); text-decoration: line-through; text-decoration-color: var(--line); }
+  .history li.rolled .detail, .history li.rolled .opmeta { opacity: .55; }
   .history .empty { color: var(--text-faint); font-size: 11.5px; }
 
   .tools { display: flex; align-items: center; gap: 10px; }
@@ -1055,6 +1076,10 @@ PAGE = """<!doctype html>
             <button class="ghost" id="tightenBtn" type="button"
                     title="Cut the indexed pauses out of the selected clip, or out of the whole picture track">
               Cut pauses
+            </button>
+            <button class="ghost" id="fillerBtn" type="button"
+                    title="Cut the indexed filler words (uh, um) out of the selected clip, or out of the whole picture track">
+              Cut fillers
             </button>
           </span>
         </div>
@@ -1451,7 +1476,7 @@ function renderNotes(s) {
 function renderOps(s) {
   const host = document.getElementById("ops");
   host.replaceChildren();
-  document.getElementById("undoBtn").disabled = s.ops.length === 0;
+  document.getElementById("undoBtn").disabled = s.can_undo === false;
   document.getElementById("historyCount").textContent = s.ops.length
     ? s.ops.length + (s.ops.length === 1 ? " entry" : " entries")
     : "";
@@ -1461,6 +1486,7 @@ function renderOps(s) {
   }
   for (const op of s.ops) {
     const li = el("li");
+    if (op.rolled_back) li.className = "rolled";
     const described = describe(op);
     const what = el("div", "what");
     if (op.note) {
@@ -1473,6 +1499,11 @@ function renderOps(s) {
     const meta = el("div", "opmeta");
     meta.append(el("span", null, op.author || "system"));
     meta.append(el("span", "sep", "\u00b7"), el("span", null, "#" + (op.seq ?? "?")), el("span", "sep", "\u00b7"), el("span", null, opTime(op.ts)));
+    if (op.rolled_back) {
+      meta.append(el("span", "sep", "\u00b7"), el("span", null, "reverted"));
+    } else if (op.undoes != null) {
+      meta.append(el("span", "sep", "\u00b7"), el("span", null, "reverts #" + op.undoes));
+    }
     li.append(meta);
     li.title = JSON.stringify(op.args || {});
     host.append(li);
@@ -1847,27 +1878,35 @@ document.getElementById("removeBtn").addEventListener("click", () => {
     });
 });
 
-document.getElementById("tightenBtn").addEventListener("click", async () => {
-  const button = document.getElementById("tightenBtn");
+function cutTighten(button, what) {
   const body = selected
-    ? {track: selected.track, clip_id: selected.clip}
-    : {track: pictureTrack()};
+    ? {track: selected.track, clip_id: selected.clip, what: what}
+    : {track: pictureTrack(), what: what};
   if (!body.track) {
     flash("nothing to tighten \u00b7 the timeline has no clips");
     return;
   }
   button.disabled = true;
-  const result = await postJson("/api/cut", body);
-  button.disabled = false;
-  if (result.ok) {
-    const cut = result.cut || {};
-    flash(result.note || ("cut " + cut.seconds_removed + " s of dead air on " + cut.track));
-  } else {
-    const issue = result.error || {};
-    flash((issue.code || "refused") + (issue.message ? " \u00b7 " + issue.message : ""));
-  }
-  lastRendered = null;
-  fetchState().catch(() => {});
+  postJson("/api/cut", body).then((result) => {
+    button.disabled = false;
+    if (result.ok) {
+      const cut = result.cut || {};
+      flash(result.note || ("cut " + cut.seconds_removed + " s on " + cut.track));
+    } else {
+      const issue = result.error || {};
+      flash((issue.code || "refused") + (issue.message ? " \u00b7 " + issue.message : ""));
+    }
+    lastRendered = null;
+    fetchState().catch(() => {});
+  });
+}
+
+document.getElementById("tightenBtn").addEventListener("click", (event) => {
+  cutTighten(event.currentTarget, "silences");
+});
+
+document.getElementById("fillerBtn").addEventListener("click", (event) => {
+  cutTighten(event.currentTarget, "fillers");
 });
 
 async function postJson(path, payload) {

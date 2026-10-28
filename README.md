@@ -2,7 +2,7 @@
 
 A harness for LLM video editing. The LLM decides *what* to edit; rein owns *how* — deterministic timing, validated timelines, frame-accurate rendering, and an auditable edit history.
 
-v0.3 turns the engine into an editor: an agent loop over the timeline, word- and shot-accurate cut points from the media index, an append-only op log with undo, a live localhost preview, and an MCP server so any MCP client can drive it. v0.4 makes the preview a shared editing surface: drag clips, trim edges, and edit fields in the page, with every human edit validated, attributed, logged, and undoable exactly like the agent's. v0.5 adds the rest of the editorial vocabulary — transcript captions, per-clip speed, a beat grid with `beat:` cut anchors, review notes the agent can read, and an agent you can run from the preview page and approve edit by edit. v0.6 is the mix: fades that dip to black inside a cut, and music that steps back on its own whenever somebody talks.
+v0.3 turns the engine into an editor: an agent loop over the timeline, word- and shot-accurate cut points from the media index, an append-only op log with undo, a live localhost preview, and an MCP server so any MCP client can drive it. v0.4 makes the preview a shared editing surface: drag clips, trim edges, and edit fields in the page, with every human edit validated, attributed, logged, and undoable exactly like the agent's. v0.5 adds the rest of the editorial vocabulary — transcript captions, per-clip speed, a beat grid with `beat:` cut anchors, review notes the agent can read, and an agent you can run from the preview page and approve edit by edit. v0.6 is the mix: fades that dip to black inside a cut, and music that steps back on its own whenever somebody talks. v0.7 is the rough cut: dead air disappears as one undoable edit per track, and v0.8 finishes the job with the filler words the transcript already knows about.
 
 ## Install
 
@@ -48,7 +48,7 @@ rein preview  <project.json> [--host H] [--port P] [--no-browser]
 rein mcp      <project.json> [--read-only]
 rein undo     <project.json>
 rein log      <project.json> [-n N]
-rein tighten  <project.json> --track v1 [--clip ID] [--min-gap 0.4] [--pad 0.1]
+rein tighten  <project.json> --track v1 [--clip ID] [--what silences|fillers|both] [--min-gap 0.4] [--pad 0.1] [--filler-pad 0]
 rein render   <project.json> [-o out.mp4] [--proxy] [--captions]
 rein captions <project.json> [-o cues.srt]
 rein demo     [--dir rein-demo]
@@ -193,7 +193,27 @@ $ rein tighten project.json --track v1
 nothing cut: no indexed pause of at least 0.4s falls inside track 'v1' — see `get_silences`, or lower min_gap
 ```
 
-*Cut pauses* in the preview toolbar does the same for the selected clip, or for the whole picture track when nothing is selected.
+### Filler words
+
+The other half of a rough cut is the "uh"s and "um"s, and the index already flags them: `rein index` marks each transcript word whose normalised form is a hesitation (`uh`, `um`, `er`, `ah`, `hmm`, and their spellings — ASR writes the same sound four ways), and `rein digest` counts them per media file. `--what fillers` cuts those spans instead of the pauses, and reports which words went, because a filler cut is an editorial claim rather than a mechanical one:
+
+```
+$ rein tighten project.json --track v1 --what both
+nothing cut: no indexed pause of at least 0.4s falls inside track 'v1' — see `get_silences`, or lower min_gap
+c1: 4 segments left, cut 1.000s from [0.600-1.000s 2.500-2.700s 5.300-5.700s] words ah um
+cut 1 s of filler words from 1 clip on v1 ("ah", "um")
+timeline: 5 clips, duration 7.100s
+
+$ rein undo project.json
+undid #1 replace_clips (human) cut 1 s of filler words from 1 clip on v1 ("ah", "um")
+timeline: 2 clips, duration 8.100s
+```
+
+A filler span is rounded outwards to whole frames — down at the start, up at the end — because rounding to the nearest frame can leave a third of the word's onset in the render, and a half-heard "um" is worse than one frame of extra air. `--what both` runs the pauses pass then the fillers pass as two separate undoable edits; naming one `--clip` with `--what both` is refused, since the first pass rewrites that clip's id.
+
+That run was a real one: `say`-narrated footage with three planted hesitations, tightened, rendered, and re-indexed. The render's index holds **0** filler words and the transcript reads `so the release is done honestly it just worked we shipped the whole project on friday`.
+
+*Cut pauses* and *Cut fillers* in the preview toolbar do the same for the selected clip, or for the whole picture track when nothing is selected. History shows every record the log holds, including undos: an edit that has been rolled back is dimmed and struck through, its line ending in `reverted`, and the undo record beside it names what it reverts, so the log reads as a reviewable history rather than a list of live edits.
 
 ### Beats
 
@@ -228,7 +248,7 @@ captions: 2 cues -> .rein/captions.srt
 `rein agent` runs an OpenAI-compatible model (`deepseek-v4.1-flash` on TokenHarbor by default) against the timeline tools:
 
 - **Read:** `get_timeline`, `get_digest`, `search_transcript`, `get_context`, `get_shots`, `get_silences`, `get_beats`, `get_comments`, `view_frames`
-- **Edit:** `add_clip`, `trim_clip`, `trim_head`, `move_clip`, `remove_clip`, `set_speed`, `set_audio`, `set_fade`, `set_duck`, `cut_silences`, `set_marker`, `remove_marker`, `add_comment`, `resolve_comment`, `undo`
+- **Edit:** `add_clip`, `trim_clip`, `trim_head`, `move_clip`, `remove_clip`, `set_speed`, `set_audio`, `set_fade`, `set_duck`, `cut_silences`, `cut_fillers`, `set_marker`, `remove_marker`, `add_comment`, `resolve_comment`, `undo`
 - **Finish:** `finish`
 
 The system prompt forbids invented timestamps and requires reading the material first. Cut points come from word, shot and beat addresses; the model proposes, rein resolves.
@@ -263,13 +283,13 @@ $ rein agent edit/project.json "cut the pricing answer to its two best sentences
  "note": "cut 6.9 s of dead air from 1 clip on v1"}
 ```
 
-`rein undo` applies the last record's inverse and appends that as a new record — undo is itself an edit, so history stays linear and attributable. A note carries over as `undid <note>`, so the log reads as sentences rather than argument dumps. `rein log` shows recent edits. Review notes are not ops: `.rein/comments.json` is a separate, human-curated file, so resolving a note never appears in undo history.
+`rein undo` steps back: it applies the inverse of the newest edit that is still live and appends that as a new record naming the sequence it rolled back, so two undos in a row go two edits into the past instead of replaying the first one. Undo is itself an edit, so history stays linear and attributable. A note carries over as `undid <note>`, so the log reads as sentences rather than argument dumps. `rein log` shows recent edits. Review notes are not ops: `.rein/comments.json` is a separate, human-curated file, so resolving a note never appears in undo history.
 
 ## Preview
 
 `rein preview` serves a dashboard on `127.0.0.1:8765` (override with `--host/--port`). It shows the resolved timeline, markers, validation issues, recent edits, and a 360p proxy video. When `project.json` changes — from the agent, the CLI, or the page itself — the server re-renders in the background and the page swaps in the new cut.
 
-The page is also an editor. Click a clip (timeline or table) to open the inspector, drag a clip body to move it, drag an edge to trim it; use the inspector for exact in/out/start values, speed, audio gain, fade in/out and, on a music clip, duck depth and padding. Fade ramps and the shaded duck windows draw on the clip bars. There is a Remove button for the selected clip, a *Cut pauses* button that tightens the selected clip — or the whole picture track when nothing is selected — through `/api/cut`, and an Undo button for the last edit. Edits post as JSON to `/api/edit`, `/api/cut` and `/api/undo` and go through the same validated `EditSession` as every other author, recorded as `human` in the op log. Refused edits leave the project untouched and surface the issue code and message in the page. The server only accepts same-origin JSON requests.
+The page is also an editor. Click a clip (timeline or table) to open the inspector, drag a clip body to move it, drag an edge to trim it; use the inspector for exact in/out/start values, speed, audio gain, fade in/out and, on a music clip, duck depth and padding. Fade ramps and the shaded duck windows draw on the clip bars. There is a Remove button for the selected clip, *Cut pauses* and *Cut fillers* buttons that tighten the selected clip — or the whole picture track when nothing is selected — through `/api/cut`, and an Undo button for the last edit, disabled once everything in the log is undone. Edits post as JSON to `/api/edit`, `/api/cut` and `/api/undo` and go through the same validated `EditSession` as every other author, recorded as `human` in the op log. Refused edits leave the project untouched and surface the issue code and message in the page. History keeps every record, dimming and striking through the ones a later undo rolled back. The server only accepts same-origin JSON requests.
 
 Two more panels live on the same surface:
 
@@ -317,8 +337,9 @@ Everything under `.rein/` is gitignored; the directory is disposable except `ops
 - [x] v0.5 — captions, per-clip speed, beat grid with `beat:` anchors, review notes, agent runs from the preview
 - [x] v0.6 — clip fades (dip to black), music ducking driven by the transcript
 - [x] v0.7 — dead-air tightening: `cut_silences` / `rein tighten`, one undoable `replace_clips` per track, edits described in words in the op log
+- [x] v0.8 — filler words: `cut_fillers`, `--what both`, honest word-level reports, undo that steps back through history, History that shows reverted edits
 - [ ] cross-dissolves and wipes (need handle frames and overlap modeling); multi-track video compositing
 - [ ] Remotion composition layer for procedural animation
 - [ ] macOS app shell (Tauri + React embedding Remotion Player)
 
-Known gaps: one video track and at most one additional audio track; index quality on messy real-world audio is only tested on synthetic speech; captions are burned as a soft subtitle track rather than styled overlays, because the local ffmpeg has no libass; beat detection is tuned on synthetic clicks and music, and a speech-only file yields a weak grid (check `strength` before cutting on it); ducking is a hard knee on sentence spans — no sidechain look-ahead, no release curve, and a project with no indexed voice has nothing to duck under; tightening cuts indexed pauses only, not filler words, and leaves a jump cut at every splice — which is what a tighten is for, but a smooth one needs handles and cross-dissolves; the agent loop is verified live against TokenHarbor's free `deepseek-v4.1-flash:free` tier on short narrated fixtures, not yet on long real footage.
+Known gaps: one video track and at most one additional audio track; index quality on messy real-world audio is only tested on synthetic speech; captions are burned as a soft subtitle track rather than styled overlays, because the local ffmpeg has no libass; beat detection is tuned on synthetic clicks and music, and a speech-only file yields a weak grid (check `strength` before cutting on it); ducking is a hard knee on sentence spans — no sidechain look-ahead, no release curve, and a project with no indexed voice has nothing to duck under; tightening leaves a jump cut at every splice — which is what a tighten is for, but a smooth one needs handles and cross-dissolves — and a filler cut trusts word timings that are only accurate to about 50 ms, so an unusually long "um" can lose a frame of the next word; the agent loop is verified live against TokenHarbor's free `deepseek-v4.1-flash:free` tier on short narrated fixtures, not yet on long real footage.

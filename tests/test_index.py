@@ -200,6 +200,21 @@ def test_03_filler_count_is_planted_count(gate):
     assert media["words"] > 25
 
 
+def test_filler_flagging_covers_hesitations_asr_actually_writes():
+    """The classifier sees the transcript token, not the sound.
+
+    A spoken "uh" comes back from ASR as "ah," or "er," depending on the model's
+    mood, so the flag list has to cover the spellings, not one ideal spelling.
+    """
+    from rein.indexer import is_filler, normalize_word
+
+    heard = ["Uh,", "um", "er", "ah", "hmm", "mm", "ahh", "uhh", "eh"]
+    for token in heard:
+        assert is_filler(normalize_word(token)), token
+    for spoken in ["the", "so", "release", "worked", "on", "and", "hem"]:
+        assert not is_filler(normalize_word(spoken)), spoken
+
+
 def test_04_shot_count_is_exact(gate):
     digest = get_overview(gate.project)
     assert digest["media"][0]["shots"] == 3

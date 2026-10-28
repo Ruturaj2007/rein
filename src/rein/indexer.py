@@ -21,7 +21,9 @@ INDEX_DIR = ".rein"
 SCHEMA_VERSION = 2
 
 DEFAULT_MODEL = "small.en"
-FILLER_RE = re.compile(r"(u+m+|u+h+|u+h*m+|e+r+m*|h+m+|m+)")
+# hesitation noises a filler cut can drop whole: ASR writes the same sound as
+# "uh", "er", "ah" or "hmm", and only the ones matching here are flagged.
+FILLER_RE = re.compile(r"(u+m+|u+h+|u+h*m+|e+r+m*|h+m+|m+|a+h+|a+h*m+|e+h+)")
 
 Progress = Callable[[str], None]
 

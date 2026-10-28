@@ -200,6 +200,8 @@ def system_prompt(project_path: Path, toolbox: ToolBox) -> str:
         "- Prefer tight, intentional cuts over dumping whole clips; keep audio under speech.\n"
         "- To remove dead air from a track, use cut_silences once instead of trimming "
         "pause by pause.\n"
+        "- To remove filler words ('uh', 'um'), use cut_fillers once per track: it cuts the "
+        "words the index flagged and reports which ones went.\n"
         "- When you are done, call finish with a short summary of what changed.\n"
         "\n"
         "Current state (JSON):\n"

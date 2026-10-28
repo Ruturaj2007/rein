@@ -11,6 +11,7 @@ Edits accept *anchors*, not invented timestamps: seconds, 'media.start/end',
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Any, Callable
 
@@ -18,6 +19,7 @@ from .comments import CommentError
 from .comments import add_comment as create_comment
 from .comments import read_comments
 from .comments import set_resolved as resolve_comment_record
+from .cuts import filler_map
 from .cuts import min_keep_frames
 from .cuts import pause_map
 from .cuts import speech_segments
@@ -361,24 +363,9 @@ class ToolBox:
             )
         return self._edit("set_duck", args)
 
-    def cut_silences(
-        self,
-        track: str,
-        clip_id: Any = None,
-        min_gap: Any = 0.4,
-        pad: Any = 0.1,
-    ) -> dict[str, Any]:
-        """Cut indexed pauses out of one clip, or out of every clip on a track."""
-        gap_s = _float_or_none(min_gap)
-        pad_s = _float_or_none(pad)
-        if gap_s is None or gap_s <= 0:
-            raise ToolError(
-                "BAD_ARGS", "min_gap is the shortest pause worth cutting, in seconds above 0"
-            )
-        if pad_s is None or pad_s < 0:
-            raise ToolError("BAD_ARGS", "pad is breathing room left around each cut, 0 or more")
+    def _tighten_scope(self, track: str, clip_id: Any):
+        """What a tighten will touch: the project, the clips asked for, their placement."""
         clip_id = None if clip_id is None else str(clip_id)
-
         project = load_project(self.project_path)
         entry = next((item for item in project.tracks if item.id == track), None)
         if entry is None:
@@ -393,29 +380,28 @@ class ToolBox:
                 f"clip {clip_id!r} is not on track {track!r}",
                 "clip ids are listed by `get_timeline`",
             )
-
         report = validate(project, self.project_path.parent, probe_fn=self.probe_fn)
         if not report.ok or report.resolved is None:
             first = report.errors[0]
             raise ToolError(first.code, first.message, first.hint)
-        fps = project.fps
-        silences = {
-            media: [
-                (
-                    seconds_to_frames(start / 1000, fps),
-                    seconds_to_frames(end / 1000, fps),
-                )
-                for start, end in rows
-            ]
-            for media, rows in pause_map(
-                self.project_path, sorted({clip.media for clip in wanted}), gap_s
-            ).items()
-        }
+        resolved = {clip.clip_id: clip for clip in report.resolved.tracks[track]}
+        return project, track, clip_id, wanted, resolved
 
+    def _tighten(
+        self, scope, spans: dict[str, list[tuple[int, int]]], *, min_gap: int, pad: int
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Split each clip in scope around ``spans``, as a replacement clip list.
+
+        Drops are source-frame ranges per media id. Everything the resolver knows
+        is preserved: untouched bounds keep their anchor, sub-clips after the first
+        pack with "auto", and a fade is clamped to the span it now lives in.
+        """
+        project, track, _clip_id, wanted, resolved = scope
+        fps = project.fps
         doc = project.model_dump(mode="json")
         doc_track = next(item for item in doc["tracks"] if item["id"] == track)
-        resolved = {clip.clip_id: clip for clip in report.resolved.tracks[track]}
-        used = {clip.id for track_item in project.tracks for clip in track_item.clips}
+        wanted_ids = {clip.id for clip in wanted}
+        used = {clip.id for item in project.tracks for clip in item.clips}
 
         def fresh_id(base: str) -> str:
             number = 1
@@ -428,17 +414,16 @@ class ToolBox:
         clips: list[dict[str, Any]] = []
         cut: list[dict[str, Any]] = []
         for clip_doc in doc_track["clips"]:
-            original = next((clip for clip in wanted if clip.id == clip_doc["id"]), None)
-            if original is None:
+            if clip_doc["id"] not in wanted_ids:
                 clips.append(clip_doc)
                 continue
             place = resolved[clip_doc["id"]]
             kept, dropped = speech_segments(
                 place.source_in,
                 place.source_out,
-                silences.get(place.media_id, []),
-                min_gap=seconds_to_frames(gap_s, fps),
-                pad=seconds_to_frames(pad_s, fps),
+                spans.get(place.media_id, []),
+                min_gap=min_gap,
+                pad=pad,
                 min_keep=min_keep_frames(place.speed),
             )
             if not dropped:
@@ -472,12 +457,73 @@ class ToolBox:
                     "removed": [
                         [round(start / fps, 3), round(end / fps, 3)] for start, end in dropped
                     ],
-                    "seconds_removed": round(
-                        sum(end - start for start, end in dropped) / fps, 3
-                    ),
+                    "seconds_removed": round(sum(end - start for start, end in dropped) / fps, 3),
                 }
             )
+        return clips, cut
 
+    def _tighten_commit(
+        self,
+        track: str,
+        clips: list[dict[str, Any]],
+        cut: list[dict[str, Any]],
+        *,
+        noun: str,
+        detail: str | None = None,
+    ) -> dict[str, Any]:
+        """Write a tighten as one replace_clips op, with a note that says what went."""
+        seconds = round(sum(item["seconds_removed"] for item in cut), 3)
+        touched = len(cut)
+        note = (
+            f"cut {seconds:g} s of {noun} from {touched} "
+            f"clip{'s' if touched != 1 else ''} on {track}"
+        )
+        if detail:
+            note = f"{note} ({detail})"
+        result = self._edit("replace_clips", {"track": track, "clips": clips}, note=note)
+        if result.get("ok"):
+            result["cut"] = {"track": track, "clips": cut, "seconds_removed": seconds}
+            result["note"] = note
+        return result
+
+    def cut_silences(
+        self,
+        track: str,
+        clip_id: Any = None,
+        min_gap: Any = 0.4,
+        pad: Any = 0.1,
+    ) -> dict[str, Any]:
+        """Cut indexed pauses out of one clip, or out of every clip on a track."""
+        gap_s = _float_or_none(min_gap)
+        pad_s = _float_or_none(pad)
+        if gap_s is None or gap_s <= 0:
+            raise ToolError(
+                "BAD_ARGS", "min_gap is the shortest pause worth cutting, in seconds above 0"
+            )
+        if pad_s is None or pad_s < 0:
+            raise ToolError("BAD_ARGS", "pad is breathing room left around each cut, 0 or more")
+
+        scope = self._tighten_scope(track, clip_id)
+        project, track, clip_id, wanted, _resolved = scope
+        fps = project.fps
+        pauses = {
+            media: [
+                (
+                    seconds_to_frames(start / 1000, fps),
+                    seconds_to_frames(end / 1000, fps),
+                )
+                for start, end in rows
+            ]
+            for media, rows in pause_map(
+                self.project_path, sorted({clip.media for clip in wanted}), gap_s
+            ).items()
+        }
+        clips, cut = self._tighten(
+            scope,
+            pauses,
+            min_gap=seconds_to_frames(gap_s, fps),
+            pad=seconds_to_frames(pad_s, fps),
+        )
         if not cut:
             return {
                 "cut": {"track": track, "clips": [], "seconds_removed": 0.0},
@@ -486,18 +532,72 @@ class ToolBox:
                     f"{clip_id or f'track {track!r}'} — see `get_silences`, or lower min_gap"
                 ),
             }
+        return self._tighten_commit(track, clips, cut, noun="dead air")
 
-        seconds = round(sum(item["seconds_removed"] for item in cut), 3)
-        touched = len(cut)
-        note = (
-            f"cut {seconds:g} s of dead air from {touched} "
-            f"clip{'s' if touched != 1 else ''} on {track}"
+    def cut_fillers(
+        self, track: str, clip_id: Any = None, pad: Any = 0.0
+    ) -> dict[str, Any]:
+        """Cut indexed filler words ("uh", "um") out of one clip or a whole track."""
+        pad_s = _float_or_none(pad)
+        if pad_s is None or pad_s < 0 or pad_s > 0.25:
+            raise ToolError(
+                "BAD_ARGS",
+                "pad is the margin taken around each filler word, 0 to 0.25 seconds",
+                "word timings are accurate to about 50 ms, so a wide pad clips live speech",
+            )
+
+        scope = self._tighten_scope(track, clip_id)
+        project, track, clip_id, wanted, _resolved = scope
+        fps = project.fps
+        media_of = {clip.id: clip.media for clip in wanted}
+        fillers = filler_map(self.project_path, sorted({clip.media for clip in wanted}))
+        if not any(fillers.values()):
+            return {
+                "cut": {"track": track, "clips": [], "seconds_removed": 0.0},
+                "note": (
+                    f"nothing cut: no filler word is flagged in "
+                    f"{clip_id or f'track {track!r}'} — `get_digest` counts them per media"
+                ),
+            }
+        spans = {
+            media: [
+                (
+                    # outwards, never inwards: rounding a word's bounds to the
+                    # nearest frame can leave a third of its onset in the render,
+                    # and a half-heard "um" is worse than one frame of extra air
+                    math.floor(start / 1000 * fps),
+                    math.ceil(end / 1000 * fps),
+                )
+                for start, end, _word in rows
+            ]
+            for media, rows in fillers.items()
+        }
+        clips, cut = self._tighten(
+            scope, spans, min_gap=1, pad=seconds_to_frames(pad_s, fps)
         )
-        result = self._edit("replace_clips", {"track": track, "clips": clips}, note=note)
-        if result.get("ok"):
-            result["cut"] = {"track": track, "clips": cut, "seconds_removed": seconds}
-            result["note"] = note
-        return result
+        if not cut:
+            return {
+                "cut": {"track": track, "clips": [], "seconds_removed": 0.0},
+                "note": (
+                    f"nothing cut: the flagged fillers in "
+                    f"{clip_id or f'track {track!r}'} fall outside the kept ranges"
+                ),
+            }
+        for item in cut:
+            # say what was removed, in words: a filler cut is an editorial claim
+            rows = fillers.get(media_of[item["clip_id"]], [])
+            words = sorted(
+                {
+                    text
+                    for start, end, text in rows
+                    for edge in item["removed"]
+                    if start / 1000 < edge[1] and end / 1000 > edge[0]
+                }
+            )
+            item["words"] = words[:8]
+        heard = sorted({word for item in cut for word in item["words"]})
+        detail = ", ".join(f'"{word}"' for word in heard[:6]) or None
+        return self._tighten_commit(track, clips, cut, noun="filler words", detail=detail)
 
     def set_marker(self, name: str, at: Any) -> dict[str, Any]:
         markers = [m for m in self._markers() if m["name"] != name]
@@ -540,6 +640,7 @@ class ToolBox:
             "set_fade": self.set_fade,
             "set_duck": self.set_duck,
             "cut_silences": self.cut_silences,
+            "cut_fillers": self.cut_fillers,
             "set_marker": self.set_marker,
             "remove_marker": self.remove_marker,
             "undo": self.undo,
@@ -887,6 +988,28 @@ def tool_schemas(include_edits: bool = True) -> list[dict[str, Any]]:
                         "minimum": 0,
                         "maximum": 2,
                         "description": "seconds of pause to keep around each cut (default 0.1)",
+                    },
+                },
+                ["track"],
+            ),
+        },
+        {
+            "name": "cut_fillers",
+            "description": "Cut indexed filler words ('uh', 'um', 'erm') out of a clip "
+            "(clip_id) or out of every clip on a track (omit clip_id), as one undoable edit. "
+            "Fillers come from the transcript the index already flagged, so this needs "
+            "`rein index`; the result reports which words went. Unlike dead air these cuts "
+            "land inside sentences, so the picture jumps: prefer it for narration you want "
+            "tight, and keep pad at 0 because word timings are only accurate to ~50 ms.",
+            "parameters": _object(
+                {
+                    "track": _string("track id"),
+                    "clip_id": _string("clip id, or omit for the whole track"),
+                    "pad": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 0.25,
+                        "description": "seconds to cut on either side of each filler (default 0)",
                     },
                 },
                 ["track"],

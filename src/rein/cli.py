@@ -381,15 +381,19 @@ def cmd_undo(args) -> int:
     if not records:
         print("nothing to undo", file=sys.stderr)
         return 1
-    last = records[-1]
     session = EditSession(path, author="human")
     result = session.undo(author="human")
     if not result["ok"]:
         error = result["error"]
         print(f"undo failed: {error['code']}: {error['message']}", file=sys.stderr)
+        if error.get("hint"):
+            print(f"  hint: {error['hint']}", file=sys.stderr)
         return 1
-    detail = last.get("note") or json.dumps(last["args"], ensure_ascii=False)
-    print(f"undid #{last['seq']} {last['op']} ({last['author']}) {detail}")
+    rolled_back = next(
+        (item for item in records if item["seq"] == result.get("undoes")), records[-1]
+    )
+    detail = rolled_back.get("note") or json.dumps(rolled_back["args"], ensure_ascii=False)
+    print(f"undid #{rolled_back['seq']} {rolled_back['op']} ({rolled_back['author']}) {detail}")
     timeline = result["timeline"]
     clips = sum(len(track["clips"]) for track in timeline["tracks"])
     print(f"timeline: {clips} clips, duration {timeline['duration']:.3f}s")
@@ -410,19 +414,8 @@ def cmd_log(args) -> int:
     return 0
 
 
-def cmd_tighten(args) -> int:
-    path = Path(args.project)
-    session = EditSession(path, author="human")
-    toolbox = ToolBox(path, session, probe_fn=session.probe_fn)
-    result = toolbox.call(
-        "cut_silences",
-        {
-            "track": args.track,
-            "clip_id": args.clip,
-            "min_gap": args.min_gap,
-            "pad": args.pad,
-        },
-    )
+def _report_tighten(result: dict) -> int:
+    """Print one tighten pass: per-clip detail, the note, and the new timeline."""
     if not result["ok"]:
         error = result["error"]
         print(f"tighten failed: {error['code']}: {error['message']}", file=sys.stderr)
@@ -430,20 +423,57 @@ def cmd_tighten(args) -> int:
             print(f"  hint: {error['hint']}", file=sys.stderr)
         return 1
     cut = result["cut"]
-    if not cut["clips"]:
-        print(result.get("note") or "nothing cut")
-        return 0
     for item in cut["clips"]:
         spans = " ".join(f"{start:.3f}-{end:.3f}s" for start, end in item["removed"])
+        words = f" words {' '.join(item['words'])}" if item.get("words") else ""
         print(
             f"{item['clip_id']}: {item['segments']} segments left, "
-            f"cut {item['seconds_removed']:.3f}s from [{spans}]"
+            f"cut {item['seconds_removed']:.3f}s from [{spans}]{words}"
         )
-    print(result.get("note") or f"cut {cut['seconds_removed']}s of dead air on {cut['track']}")
-    timeline = result["timeline"]
-    clips = sum(len(track["clips"]) for track in timeline["tracks"])
-    print(f"timeline: {clips} clips, duration {timeline['duration']:.3f}s")
+    print(result.get("note") or "nothing cut")
+    if "timeline" in result:
+        timeline = result["timeline"]
+        clips = sum(len(track["clips"]) for track in timeline["tracks"])
+        print(f"timeline: {clips} clips, duration {timeline['duration']:.3f}s")
     return 0
+
+
+def cmd_tighten(args) -> int:
+    path = Path(args.project)
+    session = EditSession(path, author="human")
+    toolbox = ToolBox(path, session, probe_fn=session.probe_fn)
+    if args.what == "both" and args.clip:
+        # the pauses pass renames the tail of the clip into sub-clips, so the id is gone
+        print(
+            "tighten failed: BAD_ARGS: --clip names one clip, but --what both rewrites it first",
+            file=sys.stderr,
+        )
+        print(
+            "  hint: tighten a whole track with --what both, or one clip with silences/fillers",
+            file=sys.stderr,
+        )
+        return 1
+    passes = []
+    if args.what in ("silences", "both"):
+        passes.append(
+            (
+                "cut_silences",
+                {
+                    "track": args.track,
+                    "clip_id": args.clip,
+                    "min_gap": args.min_gap,
+                    "pad": args.pad,
+                },
+            )
+        )
+    if args.what in ("fillers", "both"):
+        passes.append(
+            ("cut_fillers", {"track": args.track, "clip_id": args.clip, "pad": args.filler_pad})
+        )
+    status = 0
+    for name, call_args in passes:
+        status |= _report_tighten(toolbox.call(name, call_args))
+    return status
 
 
 def _run(cmd: list[str]) -> None:
@@ -561,12 +591,24 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("-n", "--limit", type=int, default=10)
     p.set_defaults(func=cmd_log)
 
-    p = sub.add_parser("tighten", help="cut indexed pauses out of a clip or a whole track")
+    p = sub.add_parser("tighten", help="cut indexed pauses or filler words out of a clip or track")
     p.add_argument("project")
     p.add_argument("--track", required=True, help="track to tighten, e.g. v1")
     p.add_argument("--clip", help="only this clip (default: every clip on the track)")
+    p.add_argument(
+        "--what",
+        choices=("silences", "fillers", "both"),
+        default="silences",
+        help="what to cut out (default: silences)",
+    )
     p.add_argument("--min-gap", type=float, default=0.4, help="shortest pause to cut, in seconds")
     p.add_argument("--pad", type=float, default=0.1, help="seconds kept on each side of a pause")
+    p.add_argument(
+        "--filler-pad",
+        type=float,
+        default=0.0,
+        help="seconds cut on each side of a filler word (default 0, timings are ~50ms)",
+    )
     p.set_defaults(func=cmd_tighten)
 
     p = sub.add_parser("render", help="render a project to mp4")

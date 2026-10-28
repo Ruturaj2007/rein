@@ -162,6 +162,21 @@ def seed_silences(base: Path, pauses: list[tuple[int, int]], media: str = "a") -
     conn.close()
 
 
+def seed_words(base: Path, words: list[tuple[int, int, str]], media: str = "a") -> None:
+    """Flag filler words in the index the way the transcriber would."""
+    conn = connect(db_path(base))
+    conn.executemany(
+        "INSERT INTO words(media_id, idx, start_ms, end_ms, text, norm, is_filler) "
+        "VALUES(?, ?, ?, ?, ?, ?, 1)",
+        [
+            (media, index, start, end, text, text.lower())
+            for index, (start, end, text) in enumerate(words)
+        ],
+    )
+    conn.commit()
+    conn.close()
+
+
 def test_cut_endpoint_tightens_and_logs(server, project_path):
     seed_silences(project_path.parent, [(300, 700)])
 
@@ -178,6 +193,27 @@ def test_cut_endpoint_tightens_and_logs(server, project_path):
 
     status, refused = post(server, "/api/cut", {"clip_id": "c1"})
     assert status == 400
+
+
+def test_cut_endpoint_fillers_cuts_the_flagged_words(server, project_path):
+    seed_silences(project_path.parent, [])
+    seed_words(project_path.parent, [(300, 500, "uh")])
+
+    status, result = post(server, "/api/cut", {"track": "v1", "what": "fillers"})
+    assert status == 200, result
+    assert result["cut"]["seconds_removed"] == 0.2
+    assert '("uh")' in result["note"]
+
+    snapshot = state(server)
+    assert snapshot["ops"][0]["note"] == 'cut 0.2 s of filler words from 1 clip on v1 ("uh")'
+    assert [clip["id"] for clip in snapshot["timeline"]["tracks"][0]["clips"]] == ["c1", "c1s1"]
+
+
+def test_cut_endpoint_refuses_an_unknown_kind(server, project_path):
+    seed_silences(project_path.parent, [(300, 700)])
+    status, result = post(server, "/api/cut", {"track": "v1", "what": "shots"})
+    assert status == 400
+    assert read_log(project_path) == []
 
 
 def test_dashboard_and_state(server):
@@ -320,6 +356,38 @@ def test_undo_endpoint_restores_last_edit(server, project_path):
     records = read_log(project_path)
     assert [record["op"] for record in records] == ["trim_clip", "trim_clip"]
     assert all(record["author"] == "human" for record in records)
+
+
+def test_undo_endpoint_steps_back_instead_of_toggling(server, project_path):
+    wait_for(server, lambda s: s["preview"]["status"] == "ready")
+    for source_out in ("0.8s", "0.6s"):
+        status, result = post(
+            server,
+            "/api/edit",
+            {"op": "trim_clip", "args": {"track": "v1", "clip_id": "c1", "source_out": source_out}},
+        )
+        assert status == 200 and result["ok"], result
+
+    assert json.loads(project_path.read_text())["tracks"][0]["clips"][0]["source_out"] == "0.6s"
+
+    status, result = post(server, "/api/undo", {})
+    assert status == 200, result
+    bounds = json.loads(project_path.read_text())["tracks"][0]["clips"][0]["source_out"]
+    assert bounds == "0.8s", bounds
+
+    status, result = post(server, "/api/undo", {})
+    assert status == 200, result
+    assert json.loads(project_path.read_text())["tracks"][0]["clips"][0]["source_out"] == "1s"
+
+    snapshot = state(server)
+    assert snapshot["can_undo"] is False
+    assert [op["undoes"] for op in snapshot["ops"][:2]] == [1, 2]
+    assert [op["rolled_back"] for op in snapshot["ops"][2:4]] == [True, True]
+    assert snapshot["ops"][0]["rolled_back"] is False
+
+    status, refused = post(server, "/api/undo", {})
+    assert status == 409
+    assert refused["error"]["code"] == "NOTHING_TO_UNDO"
 
 
 def test_edit_endpoint_rejects_bad_json(server):

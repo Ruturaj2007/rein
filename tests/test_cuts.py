@@ -367,3 +367,151 @@ def test_tighten_command_prints_a_refusal_and_fails(cli, env, capsys):
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "NO_TRACK" in captured.err
+
+
+# -- filler words -----------------------------------------------------------
+
+
+def seed_words(base: Path, words: list[tuple[int, int, str]], media: str = "a") -> None:
+    """Flag spoken words in the index the way the transcriber would."""
+    from rein.indexer import normalize_word
+
+    conn = connect(db_path(base))
+    conn.executemany(
+        "INSERT INTO words(media_id, idx, start_ms, end_ms, text, norm, is_filler) "
+        "VALUES(?, ?, ?, ?, ?, ?, 1)",
+        [
+            (media, index, start, end, text, normalize_word(text))
+            for index, (start, end, text) in enumerate(words)
+        ],
+    )
+    conn.commit()
+    conn.close()
+
+
+def test_fillers_become_cuts_and_one_edit(env):
+    seed_words(env.parent, [(500, 700, "uh"), (2000, 2300, "um")])
+    result = box_for(env).call("cut_fillers", {"track": "v1"})
+    assert result["ok"], result
+    assert result["cut"]["seconds_removed"] == 0.5
+    assert [(clip["id"], clip["source_in"], clip["source_out"]) for clip in clips_of(env, "v1")] == [
+        ("c1", "0s", "0.500s"),
+        ("c1s1", "0.700s", "2.000s"),
+        ("c1s2", "2.300s", "4s"),
+    ]
+    assert result["timeline"]["duration"] == 3.5
+    note = read_log(env)[-1]["note"]
+    assert note == 'cut 0.5 s of filler words from 1 clip on v1 ("uh", "um")'
+
+
+def test_a_filler_cut_says_which_words_went(env):
+    seed_words(env.parent, [(500, 700, "uh"), (2000, 2300, "erm")])
+    result = box_for(env).call("cut_fillers", {"track": "v1"})
+    assert result["ok"], result
+    assert sorted(result["cut"]["clips"][0]["words"]) == ["erm", "uh"]
+
+
+def test_a_filler_word_is_cut_outwards_never_in_half(env):
+    """Frame rounding must not leave a fragment of the word in the render.
+
+    At 10 fps a word spanning 560-640 ms rounds to the same frame at both ends,
+    so nearest-rounding either cuts nothing or leaves the onset audible.
+    """
+    seed_words(env.parent, [(560, 640, "uh")])
+    result = box_for(env).call("cut_fillers", {"track": "v1"})
+    assert result["ok"], result
+    assert result["cut"]["seconds_removed"] == 0.2
+    assert [(clip["source_in"], clip["source_out"]) for clip in clips_of(env, "v1")] == [
+        ("0s", "0.500s"),
+        ("0.700s", "4s"),
+    ]
+
+
+def test_the_note_names_the_word_rather_than_the_transcript_token(env):
+    seed_words(env.parent, [(500, 700, "Um,")])
+    result = box_for(env).call("cut_fillers", {"track": "v1"})
+    assert result["ok"], result
+    assert result["cut"]["clips"][0]["words"] == ["um"]
+    assert read_log(env)[-1]["note"] == 'cut 0.2 s of filler words from 1 clip on v1 ("um")'
+
+
+def test_a_pad_wider_than_word_timing_is_refused(env):
+    seed_words(env.parent, [(500, 700, "uh")])
+    result = box_for(env).call("cut_fillers", {"track": "v1", "pad": 0.5})
+    assert not result["ok"]
+    assert result["error"]["code"] == "BAD_ARGS"
+    assert "50 ms" in result["error"]["hint"]
+
+
+def test_no_flagged_fillers_is_reported_not_edited(env):
+    result = box_for(env).call("cut_fillers", {"track": "v1"})
+    assert result["ok"], result
+    assert result["cut"]["clips"] == []
+    assert "no filler word is flagged" in result["note"]
+    assert read_log(env) == []
+
+
+def test_pauses_then_fillers_are_two_undoable_edits(env):
+    seed_words(env.parent, [(1000, 1200, "uh")])
+    box = box_for(env)
+    first = box.call("cut_silences", {"track": "v1"})
+    assert first["ok"], first
+    second = box.call("cut_fillers", {"track": "v1"})
+    assert second["ok"], second
+
+    notes = [record["note"] for record in read_log(env)]
+    assert notes[0] == "cut 2.2 s of dead air from 1 clip on v1"
+    assert notes[1].startswith("cut 0.2 s of filler words from ")
+    assert notes[1].endswith('on v1 ("uh")')
+    assert second["timeline"]["duration"] < first["timeline"]["duration"]
+
+    box.call("undo")
+    box.call("undo")
+    assert [(clip["source_in"], clip["source_out"]) for clip in clips_of(env, "v1")] == [
+        ("0s", "4s")
+    ]
+
+
+# -- the human command, both kinds ------------------------------------------
+
+
+def test_tighten_command_cuts_fillers_with_what(cli, env, capsys):
+    seed_words(env.parent, [(1000, 1200, "uh")])
+    assert cli.main(["tighten", str(env), "--track", "v1", "--what", "fillers"]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == "c1: 2 segments left, cut 0.200s from [1.000-1.200s] words uh"
+    assert out[1] == 'cut 0.2 s of filler words from 1 clip on v1 ("uh")'
+    assert read_log(env)[-1]["op"] == "replace_clips"
+
+
+def test_tighten_command_both_runs_pauses_then_fillers(cli, env, capsys):
+    seed_words(env.parent, [(1000, 1200, "uh")])
+    assert cli.main(["tighten", str(env), "--track", "v1", "--what", "both"]) == 0
+    out = capsys.readouterr().out
+    assert "cut 2.2 s of dead air from 1 clip on v1" in out
+    assert 'cut 0.2 s of filler words from ' in out
+    records = read_log(env)
+    assert [record["note"].split(" s of ")[1].split(" from")[0] for record in records] == [
+        "dead air",
+        "filler words",
+    ]
+
+    assert cli.main(["undo", str(env)]) == 0
+    assert cli.main(["undo", str(env)]) == 0
+    assert [(clip["source_in"], clip["source_out"]) for clip in clips_of(env, "v1")] == [
+        ("0s", "4s")
+    ]
+
+
+def test_tighten_command_refuses_a_clip_with_what_both(cli, env, capsys):
+    seed_words(env.parent, [(1000, 1200, "uh")])
+    assert cli.main(["tighten", str(env), "--track", "v1", "--clip", "c1", "--what", "both"]) == 1
+    err = capsys.readouterr().err
+    assert "BAD_ARGS" in err
+    assert "--what both" in err
+    assert read_log(env) == []
+
+
+def test_tighten_command_names_the_fillers_it_looked_for(cli, env, capsys):
+    assert cli.main(["tighten", str(env), "--track", "v1", "--what", "fillers"]) == 0
+    assert "no filler word is flagged" in capsys.readouterr().out

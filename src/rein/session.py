@@ -129,6 +129,7 @@ class EditSession:
         *,
         author: str | None = None,
         note: str | None = None,
+        undoes: int | None = None,
     ) -> dict[str, Any]:
         # Re-read first so edits made by another author (or program) between
         # calls are never silently overwritten.
@@ -187,6 +188,10 @@ class EditSession:
         }
         if note:
             record["note"] = note
+        if undoes is not None:
+            # an undo names the edit it rolled back, so the next undo steps further
+            # back instead of re-applying this one
+            record["undoes"] = undoes
         _append(self.project_path, record)
         return {
             "ok": True,
@@ -198,14 +203,32 @@ class EditSession:
     def undo(self, *, author: str | None = None) -> dict[str, Any]:
         with _write_lock(self.project_path):
             records = read_log(self.project_path)
-            if not records:
-                return _refusal("NOTHING_TO_UNDO", "the op log is empty")
-            last = records[-1]
+            undone = {record["undoes"] for record in records if "undoes" in record}
+            live = [
+                record
+                for record in records
+                if "undoes" not in record and record["seq"] not in undone
+            ]
+            if not live:
+                return _refusal(
+                    "NOTHING_TO_UNDO",
+                    "every edit in the log is already undone",
+                    "the log is append-only: make a new edit, or step forward by hand",
+                )
+            last = live[-1]
             inverse = last["inverse"]
             note = f"undid {last['note']}" if last.get("note") else None
-            return self._apply(
-                inverse["op"], inverse["args"], author=author or self.author, note=note
+            result = self._apply(
+                inverse["op"],
+                inverse["args"],
+                author=author or self.author,
+                note=note,
+                undoes=last["seq"],
             )
+            if result.get("ok"):
+                # the page and `rein undo` both say what they just rolled back
+                result["undoes"] = last["seq"]
+            return result
 
     # -- reading -----------------------------------------------------------
 
