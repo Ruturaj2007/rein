@@ -1,7 +1,7 @@
 [project]
 name = "rein"
-version = "0.2.0"
-description = "A harness for LLM video editing: deterministic timeline, media index, validator, and FFmpeg renderer."
+version = "0.3.0"
+description = "A harness for LLM video editing: deterministic timeline, media index, validated edits with undo, agent loop, preview, and MCP."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

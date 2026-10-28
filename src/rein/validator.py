@@ -7,6 +7,7 @@ from typing import Callable
 from .media import MediaError, MediaProbe, probe as default_probe
 from .models import AudioClip, Project
 from .resolver import ResolveError, ResolvedTimeline, resolve
+from .source_index import SourceIndex
 from .timecode import format_time
 
 
@@ -161,11 +162,15 @@ def validate(
     if report.errors:
         return report
 
+    source_index = SourceIndex.open(base_dir)
     try:
-        resolved = resolve(project, paths, probes)
+        resolved = resolve(project, paths, probes, source_index=source_index)
     except ResolveError as exc:
         err(exc.code, exc.path, exc.message, exc.hint)
         return report
+    finally:
+        if source_index is not None:
+            source_index.close()
 
     for track_id, clips in resolved.tracks.items():
         for earlier, later in zip(clips, clips[1:]):

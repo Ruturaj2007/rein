@@ -6,6 +6,7 @@ from pathlib import Path
 
 from .media import MediaProbe
 from .models import Project
+from .source_index import SourceIndex, SourceIndexLookupError, match_source_anchor
 from .timecode import (
     format_time,
     offset_frames,
@@ -74,6 +75,9 @@ def _base_frames(
     markers: dict[str, int],
     clip_ranges: dict[str, tuple[int, int]],
     path: str,
+    source_index: SourceIndex | None = None,
+    source_media: str | None = None,
+    allow_source: bool = False,
 ) -> int:
     raw = base.strip()
     keyword = raw.lower()
@@ -85,6 +89,37 @@ def _base_frames(
                 "ANCHOR_NO_MEDIA", path, "'media.end' is only valid for clip source bounds"
             )
         return media_frames
+
+    source = match_source_anchor(raw)
+    if source is not None:
+        kind, media, idx, edge = source
+        if not allow_source:
+            raise ResolveError(
+                "SOURCE_ANCHOR_POSITION",
+                path,
+                f"source anchor {raw!r} can only be used as source_in/source_out",
+                "timeline positions use seconds, 'marker:name', 'clip:id.start'/'clip:id.end', "
+                "or 'auto'",
+            )
+        if source_media is not None and media != source_media:
+            raise ResolveError(
+                "SOURCE_ANCHOR_MEDIA",
+                path,
+                f"source anchor addresses media {media!r} but the clip uses {source_media!r}",
+                "source anchors must address the clip's own media",
+            )
+        if source_index is None:
+            raise ResolveError(
+                "ANCHOR_NO_INDEX",
+                path,
+                f"cannot resolve source anchor {raw!r}: no media index found",
+                "run `rein index <project.json>` first",
+            )
+        try:
+            seconds = source_index.seconds(media, kind, idx, edge)
+        except SourceIndexLookupError as exc:
+            raise ResolveError(exc.code, path, exc.message, exc.hint) from None
+        return seconds_to_frames(seconds, fps)
 
     m = _MARKER.match(raw)
     if m:
@@ -118,7 +153,8 @@ def _base_frames(
             path,
             f"cannot parse anchor {base!r}",
             "use absolute time ('1.5s', '00:00:12.250', '90f'), 'media.start'/'media.end', "
-            "'marker:name', 'clip:id.start'/'clip:id.end', or 'auto'",
+            "'marker:name', 'clip:id.start'/'clip:id.end', 'word:id:n.start/end', "
+            "'shot:id:n.start/end', or 'auto'",
         ) from None
 
 
@@ -130,6 +166,9 @@ def resolve_anchor(
     markers: dict[str, int] | None = None,
     clip_ranges: dict[str, tuple[int, int]] | None = None,
     path: str = "",
+    source_index: SourceIndex | None = None,
+    source_media: str | None = None,
+    allow_source: bool = False,
 ) -> int:
     base, offset = split_anchor(expr)
     frames = _base_frames(
@@ -139,6 +178,9 @@ def resolve_anchor(
         markers=markers or {},
         clip_ranges=clip_ranges or {},
         path=path,
+        source_index=source_index,
+        source_media=source_media,
+        allow_source=allow_source,
     )
     if offset:
         frames += offset_frames(offset, fps)
@@ -150,11 +192,15 @@ def _resolve_markers(project: Project, fps: int) -> dict[str, int]:
     for marker in project.markers:
         path = f"markers[{marker.name}]"
         base, _ = split_anchor(marker.at)
-        if _MARKER.match(base.strip()) or _CLIP_REF.match(base.strip()):
+        if (
+            _MARKER.match(base.strip())
+            or _CLIP_REF.match(base.strip())
+            or match_source_anchor(base)
+        ):
             raise ResolveError(
                 "MARKER_REF",
                 path,
-                "markers must use absolute time; they cannot reference other markers or clips",
+                "markers must use absolute time; they cannot reference markers, clips, or media",
                 "use e.g. '12.5s'",
             )
         markers[marker.name] = resolve_anchor(marker.at, fps=fps, path=path)
@@ -165,6 +211,7 @@ def resolve(
     project: Project,
     media_paths: dict[str, Path],
     probes: dict[str, MediaProbe],
+    source_index: SourceIndex | None = None,
 ) -> ResolvedTimeline:
     fps = project.fps
     markers = _resolve_markers(project, fps)
@@ -218,6 +265,9 @@ def resolve(
                     markers=markers,
                     clip_ranges=clip_ranges,
                     path=f"{path}.source_in",
+                    source_index=source_index,
+                    source_media=clip.media,
+                    allow_source=True,
                 )
                 source_out = resolve_anchor(
                     clip.source_out,
@@ -226,6 +276,9 @@ def resolve(
                     markers=markers,
                     clip_ranges=clip_ranges,
                     path=f"{path}.source_out",
+                    source_index=source_index,
+                    source_media=clip.media,
+                    allow_source=True,
                 )
                 if source_in < 0 or source_out > media_frames:
                     raise ResolveError(

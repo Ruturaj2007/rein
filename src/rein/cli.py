@@ -7,10 +7,13 @@ import sys
 from pathlib import Path
 
 from . import __version__
+from .agent import AgentError, OpenAIClient, UserAbort, run_agent
 from .indexer import IndexBuildError, index_project
 from .media import MediaError
+from .preview import serve as serve_preview
 from .project import ProjectFileError, load_project
 from .render import RenderError, render
+from .session import EditSession, SessionError, read_log
 from .timecode import format_time
 from .tools import ToolError, get_overview
 from .validator import Report, validate
@@ -154,6 +157,179 @@ def cmd_digest(args) -> int:
     return 0
 
 
+def _print_timeline_payload(timeline: dict | None) -> None:
+    if not timeline:
+        return
+    print(
+        f"timeline: {timeline['duration']:.3f}s @ {timeline['fps']}fps, "
+        f"{len(timeline['tracks'])} tracks"
+    )
+    for track in timeline["tracks"]:
+        for clip in track["clips"]:
+            extra = ""
+            if track["kind"] == "audio":
+                extra = f"  gain {clip['gain_db']:+.1f} dB"
+            print(
+                f"  {track['id']:<6} {clip['id']:<6} "
+                f"{clip['start']:>7.3f}-{clip['end']:<7.3f}s  "
+                f"{clip['media']} (source {clip['source_in']:.3f}-{clip['source_out']:.3f}){extra}"
+            )
+    if timeline["markers"]:
+        markers = ", ".join(f"{name}@{at:.3f}s" for name, at in timeline["markers"].items())
+        print(f"  markers: {markers}")
+
+
+def _make_approval():
+    state = {"all": False}
+
+    def approve(op: str, args: dict) -> bool:
+        if state["all"]:
+            return True
+        print()
+        print(f"agent edit: {op}")
+        print("  " + json.dumps(args, ensure_ascii=False))
+        while True:
+            try:
+                answer = input("apply? [y]es / [n]o / [a]ll / [q]uit: ").strip().lower()
+            except EOFError:
+                raise UserAbort() from None
+            if answer in {"y", "yes", ""}:
+                return True
+            if answer in {"n", "no"}:
+                return False
+            if answer in {"a", "all"}:
+                state["all"] = True
+                return True
+            if answer in {"q", "quit"}:
+                raise UserAbort() from None
+            print("please answer y, n, a, or q")
+
+    return approve
+
+
+def cmd_agent(args) -> int:
+    path = Path(args.project)
+    prompt = " ".join(args.prompt).strip()
+    if not args.auto and not sys.stdin.isatty():
+        print(
+            "stdin is not a terminal; pass --auto to apply edits without approval",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        client = OpenAIClient.from_env(path.parent, model=args.model)
+    except AgentError as exc:
+        print(f"agent failed: {exc.code}: {exc.message}", file=sys.stderr)
+        if exc.hint:
+            print(f"hint: {exc.hint}", file=sys.stderr)
+        return 2
+
+    def on_event(event: dict) -> None:
+        status = "ok" if event["ok"] else f"error {event['error']}"
+        print(
+            f"[{event['step']}] {event['tool']} "
+            f"{json.dumps(event['args'], ensure_ascii=False)} -> {status}",
+            flush=True,
+        )
+
+    try:
+        result = run_agent(
+            path,
+            prompt,
+            client=client,
+            approve=None if args.auto else _make_approval(),
+            max_steps=args.max_steps,
+            on_event=on_event,
+        )
+    except UserAbort:
+        print("\naborted; edits already applied are saved and undoable with `rein undo`")
+        return 130
+    except AgentError as exc:
+        print(f"agent failed: {exc.code}: {exc.message}", file=sys.stderr)
+        if exc.hint:
+            print(f"hint: {exc.hint}", file=sys.stderr)
+        return 1
+
+    if not result["ok"]:
+        error = result["error"]
+        print(f"\n{error['code']}: {error['message']}", file=sys.stderr)
+        if error.get("hint"):
+            print(f"hint: {error['hint']}", file=sys.stderr)
+        return 1
+
+    print()
+    print(result["summary"])
+    print()
+    _print_timeline_payload(result["timeline"])
+
+    if args.render:
+        project, base_dir = _load(args.project)
+        report = validate(project, base_dir)
+        if not report.ok or report.resolved is None:
+            _print_report(report)
+            return 1
+        output = Path(args.output) if args.output else path.with_suffix(".mp4")
+        try:
+            rendered = render(report.resolved, output)
+        except RenderError as exc:
+            print(f"render failed: {exc}", file=sys.stderr)
+            return 1
+        print(f"rendered {rendered}")
+    return 0
+
+
+def cmd_mcp(args) -> int:
+    from .mcp_server import run_stdio
+
+    run_stdio(Path(args.project), read_only=args.read_only)
+    return 0
+
+
+def cmd_preview(args) -> int:
+    serve_preview(
+        Path(args.project),
+        host=args.host,
+        port=args.port,
+        open_browser=not args.no_browser,
+    )
+    return 0
+
+
+def cmd_undo(args) -> int:
+    path = Path(args.project)
+    records = read_log(path)
+    if not records:
+        print("nothing to undo", file=sys.stderr)
+        return 1
+    last = records[-1]
+    session = EditSession(path, author="human")
+    result = session.undo(author="human")
+    if not result["ok"]:
+        error = result["error"]
+        print(f"undo failed: {error['code']}: {error['message']}", file=sys.stderr)
+        return 1
+    args_text = json.dumps(last["args"], ensure_ascii=False)
+    print(f"undid #{last['seq']} {last['op']} ({last['author']}) {args_text}")
+    timeline = result["timeline"]
+    clips = sum(len(track["clips"]) for track in timeline["tracks"])
+    print(f"timeline: {clips} clips, duration {timeline['duration']:.3f}s")
+    return 0
+
+
+def cmd_log(args) -> int:
+    records = read_log(Path(args.project))
+    if not records:
+        print("no edits recorded")
+        return 0
+    shown = records[-args.limit :]
+    for record in shown:
+        args_text = json.dumps(record["args"], ensure_ascii=False)
+        print(f"#{record['seq']}  {record['ts']}  {record['author']:<5}  {record['op']} {args_text}")
+    if len(records) > len(shown):
+        print(f"... {len(records) - len(shown)} earlier edits")
+    return 0
+
+
 def _run(cmd: list[str]) -> None:
     result = subprocess.run(cmd, capture_output=True, text=True)
     if result.returncode != 0:
@@ -243,6 +419,37 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("project")
     p.set_defaults(func=cmd_digest)
 
+    p = sub.add_parser("agent", help="edit the timeline with an LLM agent")
+    p.add_argument("project")
+    p.add_argument("prompt", nargs="+", help="what to edit, in plain language")
+    p.add_argument("--auto", action="store_true", help="apply edits without asking")
+    p.add_argument("--model", help="model id (default: deepseek-v4.1-flash)")
+    p.add_argument("--max-steps", type=int, default=24)
+    p.add_argument("--render", action="store_true", help="render the result when done")
+    p.add_argument("-o", "--output", help="render output path")
+    p.set_defaults(func=cmd_agent)
+
+    p = sub.add_parser("mcp", help="serve the timeline tools over MCP (stdio)")
+    p.add_argument("project")
+    p.add_argument("--read-only", action="store_true", help="expose only the read tools")
+    p.set_defaults(func=cmd_mcp)
+
+    p = sub.add_parser("preview", help="serve a live localhost preview")
+    p.add_argument("project")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--no-browser", action="store_true", help="do not open a browser")
+    p.set_defaults(func=cmd_preview)
+
+    p = sub.add_parser("undo", help="undo the last edit")
+    p.add_argument("project")
+    p.set_defaults(func=cmd_undo)
+
+    p = sub.add_parser("log", help="show recent edits")
+    p.add_argument("project")
+    p.add_argument("-n", "--limit", type=int, default=10)
+    p.set_defaults(func=cmd_log)
+
     p = sub.add_parser("render", help="render a project to mp4")
     p.add_argument("project")
     p.add_argument("-o", "--output")
@@ -256,7 +463,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return args.func(args)
-    except ProjectFileError as exc:
+    except (ProjectFileError, SessionError) as exc:
         print(str(exc), file=sys.stderr)
         return 2
 

@@ -7,3 +7,6 @@ dist/
 .DS_Store
 rein-demo/
 .rein/
+.env
+.env.*
+!.env.example

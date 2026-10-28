@@ -1,0 +1,65 @@
+"""Serializable views of project state for tools, the agent, and the CLI."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from .models import Project
+from .resolver import ResolvedTimeline
+from .validator import Issue
+
+
+def seconds(frame: int, fps: int) -> float:
+    return round(frame / fps, 3) if fps else 0.0
+
+
+def timeline_payload(project: Project, resolved: ResolvedTimeline) -> dict[str, Any]:
+    """Compact timeline: times in seconds, anchors preserved for provenance."""
+    by_id = {clip.id: clip for track in project.tracks for clip in track.clips}
+    tracks: list[dict[str, Any]] = []
+    for track in project.tracks:
+        clips: list[dict[str, Any]] = []
+        for clip in resolved.tracks.get(track.id, []):
+            source = by_id.get(clip.clip_id)
+            entry: dict[str, Any] = {
+                "id": clip.clip_id,
+                "media": clip.media_id,
+                "start": seconds(clip.timeline_start, resolved.fps),
+                "end": seconds(clip.timeline_end, resolved.fps),
+                "source_in": seconds(clip.source_in, resolved.fps),
+                "source_out": seconds(clip.source_out, resolved.fps),
+                "anchor_in": source.source_in if source else None,
+                "anchor_out": source.source_out if source else None,
+            }
+            if clip.kind == "audio":
+                entry["gain_db"] = clip.gain_db
+                entry["fade_in"] = clip.fade_in
+                entry["fade_out"] = clip.fade_out
+            clips.append(entry)
+        tracks.append({"id": track.id, "kind": track.kind, "clips": clips})
+
+    return {
+        "name": project.name,
+        "fps": resolved.fps,
+        "duration": seconds(resolved.duration, resolved.fps),
+        "tracks": tracks,
+        "markers": {
+            name: seconds(frame, resolved.fps) for name, frame in resolved.markers.items()
+        },
+        "media": [
+            {"id": media.id, "path": media.path, "kind": media.kind}
+            for media in project.media
+        ],
+    }
+
+
+def issues_payload(issues: list[Issue]) -> list[dict[str, str]]:
+    return [
+        {
+            "code": issue.code,
+            "path": issue.path,
+            "message": issue.message,
+            **({"hint": issue.hint} if issue.hint else {}),
+        }
+        for issue in issues
+    ]
