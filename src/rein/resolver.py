@@ -1,0 +1,296 @@
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .media import MediaProbe
+from .models import Project
+from .timecode import (
+    format_time,
+    offset_frames,
+    parse_seconds,
+    seconds_to_frames,
+    split_anchor,
+)
+
+_MARKER = re.compile(r"^marker:([A-Za-z0-9_.-]+)$")
+_CLIP_REF = re.compile(r"^clip:([A-Za-z0-9_.-]+)\.(start|end)$")
+_FRAMES_ONLY = re.compile(r"^(\d+)f$")
+
+
+class ResolveError(Exception):
+    def __init__(self, code: str, path: str, message: str, hint: str | None = None):
+        super().__init__(message)
+        self.code = code
+        self.path = path
+        self.message = message
+        self.hint = hint
+
+
+class _Unresolved(Exception):
+    """Anchor references a clip that has not been resolved yet."""
+
+
+@dataclass
+class ResolvedClip:
+    clip_id: str
+    track_id: str
+    kind: str
+    media_id: str
+    media_path: Path
+    timeline_start: int
+    duration: int
+    source_in: int
+    source_out: int
+    gain_db: float = 0.0
+    fade_in: float = 0.0
+    fade_out: float = 0.0
+
+    @property
+    def timeline_end(self) -> int:
+        return self.timeline_start + self.duration
+
+
+@dataclass
+class ResolvedTimeline:
+    fps: int
+    width: int
+    height: int
+    sample_rate: int
+    tracks: dict[str, list[ResolvedClip]]
+    markers: dict[str, int]
+    duration: int
+    video_track_id: str | None = None
+    audio_track_ids: list[str] = field(default_factory=list)
+    probes: dict[str, MediaProbe] = field(default_factory=dict)
+
+
+def _base_frames(
+    base: str,
+    *,
+    fps: int,
+    media_frames: int | None,
+    markers: dict[str, int],
+    clip_ranges: dict[str, tuple[int, int]],
+    path: str,
+) -> int:
+    raw = base.strip()
+    keyword = raw.lower()
+    if keyword == "media.start":
+        return 0
+    if keyword == "media.end":
+        if media_frames is None:
+            raise ResolveError(
+                "ANCHOR_NO_MEDIA", path, "'media.end' is only valid for clip source bounds"
+            )
+        return media_frames
+
+    m = _MARKER.match(raw)
+    if m:
+        name = m.group(1)
+        if name not in markers:
+            raise ResolveError(
+                "UNKNOWN_MARKER", path, f"unknown marker {name!r}", "define it in project.markers"
+            )
+        return markers[name]
+
+    m = _CLIP_REF.match(raw)
+    if m:
+        clip_id, edge = m.group(1), m.group(2)
+        if clip_id not in clip_ranges:
+            raise _Unresolved(clip_id)
+        start, end = clip_ranges[clip_id]
+        return start if edge == "start" else end
+
+    m = _FRAMES_ONLY.match(raw)
+    if m:
+        return int(m.group(1))
+
+    if keyword == "auto":
+        raise ResolveError("ANCHOR_AUTO", path, "'auto' is only valid as a timeline_start")
+
+    try:
+        return seconds_to_frames(parse_seconds(raw), fps)
+    except ValueError:
+        raise ResolveError(
+            "BAD_ANCHOR",
+            path,
+            f"cannot parse anchor {base!r}",
+            "use absolute time ('1.5s', '00:00:12.250', '90f'), 'media.start'/'media.end', "
+            "'marker:name', 'clip:id.start'/'clip:id.end', or 'auto'",
+        ) from None
+
+
+def resolve_anchor(
+    expr: str,
+    *,
+    fps: int,
+    media_frames: int | None = None,
+    markers: dict[str, int] | None = None,
+    clip_ranges: dict[str, tuple[int, int]] | None = None,
+    path: str = "",
+) -> int:
+    base, offset = split_anchor(expr)
+    frames = _base_frames(
+        base,
+        fps=fps,
+        media_frames=media_frames,
+        markers=markers or {},
+        clip_ranges=clip_ranges or {},
+        path=path,
+    )
+    if offset:
+        frames += offset_frames(offset, fps)
+    return frames
+
+
+def _resolve_markers(project: Project, fps: int) -> dict[str, int]:
+    markers: dict[str, int] = {}
+    for marker in project.markers:
+        path = f"markers[{marker.name}]"
+        base, _ = split_anchor(marker.at)
+        if _MARKER.match(base.strip()) or _CLIP_REF.match(base.strip()):
+            raise ResolveError(
+                "MARKER_REF",
+                path,
+                "markers must use absolute time; they cannot reference other markers or clips",
+                "use e.g. '12.5s'",
+            )
+        markers[marker.name] = resolve_anchor(marker.at, fps=fps, path=path)
+    return markers
+
+
+def resolve(
+    project: Project,
+    media_paths: dict[str, Path],
+    probes: dict[str, MediaProbe],
+) -> ResolvedTimeline:
+    fps = project.fps
+    markers = _resolve_markers(project, fps)
+    clip_ranges: dict[str, tuple[int, int]] = {}
+    resolved_by_track: dict[str, list[ResolvedClip]] = {t.id: [] for t in project.tracks}
+    pending = [(track, clip) for track in project.tracks for clip in track.clips]
+    total = len(pending)
+
+    passes = 0
+    progress = True
+    while len(clip_ranges) < total and progress:
+        passes += 1
+        if passes > total + 1:
+            break
+        progress = False
+        for track in project.tracks:
+            for index, clip in enumerate(track.clips):
+                if clip.id in clip_ranges:
+                    continue
+                path = f"tracks[{track.id}].clips[{clip.id}]"
+
+                try:
+                    if clip.timeline_start.strip().lower() == "auto":
+                        previous_id = track.clips[index - 1].id if index > 0 else None
+                        if previous_id is not None and previous_id not in clip_ranges:
+                            continue
+                        start = clip_ranges[previous_id][1] if previous_id else 0
+                    else:
+                        start = resolve_anchor(
+                            clip.timeline_start,
+                            fps=fps,
+                            markers=markers,
+                            clip_ranges=clip_ranges,
+                            path=f"{path}.timeline_start",
+                        )
+                except _Unresolved:
+                    continue
+
+                if start < 0:
+                    raise ResolveError(
+                        "TIMELINE_NEGATIVE",
+                        path,
+                        f"clip {clip.id!r} starts at negative time {format_time(start, fps)}",
+                    )
+
+                media_frames = seconds_to_frames(probes[clip.media].duration, fps)
+                source_in = resolve_anchor(
+                    clip.source_in,
+                    fps=fps,
+                    media_frames=media_frames,
+                    markers=markers,
+                    clip_ranges=clip_ranges,
+                    path=f"{path}.source_in",
+                )
+                source_out = resolve_anchor(
+                    clip.source_out,
+                    fps=fps,
+                    media_frames=media_frames,
+                    markers=markers,
+                    clip_ranges=clip_ranges,
+                    path=f"{path}.source_out",
+                )
+                if source_in < 0 or source_out > media_frames:
+                    raise ResolveError(
+                        "SOURCE_OUT_OF_BOUNDS",
+                        path,
+                        f"source range {format_time(source_in, fps)}-{format_time(source_out, fps)} "
+                        f"exceeds media {clip.media!r} duration {format_time(media_frames, fps)}",
+                        "'media.start' / 'media.end' or clamp within the media duration",
+                    )
+                if source_out <= source_in:
+                    raise ResolveError(
+                        "ZERO_DURATION",
+                        path,
+                        f"source_out ({format_time(source_out, fps)}) must be after "
+                        f"source_in ({format_time(source_in, fps)})",
+                    )
+
+                duration = source_out - source_in
+                resolved_by_track[track.id].append(
+                    ResolvedClip(
+                        clip_id=clip.id,
+                        track_id=track.id,
+                        kind=clip.kind,
+                        media_id=clip.media,
+                        media_path=media_paths[clip.media],
+                        timeline_start=start,
+                        duration=duration,
+                        source_in=source_in,
+                        source_out=source_out,
+                        gain_db=float(getattr(clip, "gain_db", 0.0)),
+                        fade_in=float(getattr(clip, "fade_in", 0.0)),
+                        fade_out=float(getattr(clip, "fade_out", 0.0)),
+                    )
+                )
+                clip_ranges[clip.id] = (start, start + duration)
+                progress = True
+
+    unresolved = [clip.id for _, clip in pending if clip.id not in clip_ranges]
+    if unresolved:
+        raise ResolveError(
+            "UNRESOLVABLE_ANCHORS",
+            "tracks",
+            f"could not resolve clips: {', '.join(sorted(unresolved))}",
+            "check for cyclic clip:<id> references or unknown clip ids",
+        )
+
+    for track_id in resolved_by_track:
+        resolved_by_track[track_id].sort(key=lambda c: c.timeline_start)
+
+    video_track_ids = [t.id for t in project.tracks if t.kind == "video"]
+    audio_track_ids = [t.id for t in project.tracks if t.kind == "audio"]
+    total_duration = max(
+        (clip.timeline_end for tid in video_track_ids for clip in resolved_by_track[tid]),
+        default=0,
+    )
+
+    return ResolvedTimeline(
+        fps=fps,
+        width=project.width,
+        height=project.height,
+        sample_rate=project.sample_rate,
+        tracks=resolved_by_track,
+        markers=markers,
+        duration=total_duration,
+        video_track_id=video_track_ids[0] if video_track_ids else None,
+        audio_track_ids=audio_track_ids,
+        probes=probes,
+    )
