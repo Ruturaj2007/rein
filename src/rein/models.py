@@ -41,6 +41,10 @@ class VideoClip(BaseModel):
     speed: float = Field(default=1.0, ge=0.25, le=8.0)
     fade_in: float = Field(default=0.0, ge=0.0)
     fade_out: float = Field(default=0.0, ge=0.0)
+    # a transition is centred on the cut at this clip's head: the last half
+    # of the previous clip and the first half of this one are blended
+    transition_in: float = Field(default=0.0, ge=0.0)
+    transition_kind: Literal["dissolve", "wipe"] = "dissolve"
 
     @field_validator("id")
     @classmethod

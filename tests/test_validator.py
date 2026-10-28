@@ -189,3 +189,105 @@ def test_duck_is_an_audio_concern():
     clip = {**make_project().tracks[0].clips[0].model_dump(), "duck_db": -12}
     with pytest.raises(ValidationError):
         VideoClip.model_validate(clip)
+
+
+def transition_project() -> Project:
+    """A butt-joined cut with half a blend of handle on both sides."""
+    project = make_project()
+    incoming = project.tracks[0].clips[1]
+    incoming.timeline_start = "clip:c1.end"
+    incoming.source_in = "0.2s"
+    incoming.transition_in = 0.4
+    return project
+
+
+def test_a_centred_dissolve_on_a_butt_join_is_valid(base_dir):
+    report = validate(transition_project(), base_dir, probe_fn=fake_probe)
+    assert report.ok, [i.message for i in report.issues]
+    assert report.resolved is not None
+    incoming = report.resolved.tracks["v1"][1]
+    assert incoming.transition_in == 4
+    assert incoming.transition_kind == "dissolve"
+
+    # the blend is centred on the cut; the timeline itself does not change
+    plain = transition_project()
+    plain.tracks[0].clips[1].transition_in = 0.0
+    untouched = validate(plain, base_dir, probe_fn=fake_probe)
+    assert report.resolved.duration == untouched.resolved.duration
+
+
+def test_a_wipe_is_a_kind_not_a_duration(base_dir):
+    project = transition_project()
+    project.tracks[0].clips[1].transition_kind = "wipe"
+    report = validate(project, base_dir, probe_fn=fake_probe)
+    assert report.ok, [i.message for i in report.issues]
+    assert report.resolved.tracks["v1"][1].transition_kind == "wipe"
+
+
+def test_a_transition_needs_the_cut(base_dir):
+    project = make_project()
+    project.tracks[0].clips[1].transition_in = 0.4
+    report = validate(project, base_dir, probe_fn=fake_probe)
+    issue = next(i for i in report.errors if i.code == "TRANSITION_NOT_JOINED")
+    assert issue.path == "tracks[v1].clips[c2]"
+    assert "ends at" in issue.message and issue.hint
+
+
+def test_a_transition_on_the_first_clip_is_refused(base_dir):
+    project = make_project()
+    project.tracks[0].clips[0].transition_in = 0.4
+    report = validate(project, base_dir, probe_fn=fake_probe)
+    issue = next(i for i in report.errors if i.code == "TRANSITION_NOT_JOINED")
+    assert "starts the video track" in issue.message
+
+
+def test_a_transition_longer_than_either_clip_is_refused(base_dir):
+    project = transition_project()
+    project.tracks[0].clips[1].transition_in = 1.2
+    report = validate(project, base_dir, probe_fn=fake_probe)
+    issue = next(i for i in report.errors if i.code == "TRANSITION_TOO_LONG")
+    assert "no longer than either clip" in issue.hint
+
+
+def test_a_transition_shorter_than_two_frames_is_refused(base_dir):
+    project = transition_project()
+    project.tracks[0].clips[1].transition_in = 0.05
+    report = validate(project, base_dir, probe_fn=fake_probe)
+    issue = next(i for i in report.errors if i.code == "TRANSITION_TOO_SHORT")
+    assert "two frames" in issue.hint
+
+
+def test_a_transition_needs_handle_after_the_outgoing_clip(base_dir):
+    project = transition_project()
+    project.tracks[0].clips[0].source_out = "2s"
+    report = validate(project, base_dir, probe_fn=fake_probe)
+    issue = next(i for i in report.errors if i.code == "TRANSITION_NO_HANDLE")
+    assert "after" in issue.message and "trim the outgoing" in issue.hint
+
+
+def test_a_transition_needs_handle_before_the_incoming_clip(base_dir):
+    project = transition_project()
+    project.tracks[0].clips[1].source_in = "0s"
+    report = validate(project, base_dir, probe_fn=fake_probe)
+    issue = next(i for i in report.errors if i.code == "TRANSITION_NO_HANDLE")
+    assert "before" in issue.message and "trim the incoming" in issue.hint
+
+
+def test_a_transition_and_a_fade_cannot_share_a_cut(base_dir):
+    project = transition_project()
+    project.tracks[0].clips[1].fade_in = 0.2
+    report = validate(project, base_dir, probe_fn=fake_probe)
+    issue = next(i for i in report.errors if i.code == "TRANSITION_FADE_CONFLICT")
+    assert "'c2' fades in" in issue.message
+
+    project = transition_project()
+    project.tracks[0].clips[0].fade_out = 0.2
+    report = validate(project, base_dir, probe_fn=fake_probe)
+    issue = next(i for i in report.errors if i.code == "TRANSITION_FADE_CONFLICT")
+    assert "'c1' fades out" in issue.message
+
+
+def test_a_negative_transition_is_rejected_by_the_schema():
+    clip = {**make_project().tracks[0].clips[0].model_dump(), "transition_in": -0.5}
+    with pytest.raises(ValidationError):
+        VideoClip.model_validate(clip)

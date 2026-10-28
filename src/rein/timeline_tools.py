@@ -337,6 +337,30 @@ class ToolBox:
             raise ToolError("BAD_ARGS", "set_fade needs fade_in or fade_out")
         return self._edit("set_fade", args)
 
+    def set_transition(
+        self,
+        track: str,
+        clip_id: str,
+        transition_in: Any = None,
+        transition_kind: Any = None,
+    ) -> dict[str, Any]:
+        """Blend a clip's head with the clip before it, centred on the cut."""
+        args: dict[str, Any] = {"track": track, "clip_id": clip_id}
+        if transition_in is not None:
+            args["transition_in"] = _float_or_none(transition_in)
+        if transition_kind is not None:
+            if transition_kind not in ("dissolve", "wipe"):
+                raise ToolError(
+                    "BAD_ARGS",
+                    f"transition_kind is 'dissolve' or 'wipe', got {transition_kind!r}",
+                )
+            args["transition_kind"] = transition_kind
+        if len(args) == 2:
+            raise ToolError(
+                "BAD_ARGS", "set_transition needs transition_in or transition_kind"
+            )
+        return self._edit("set_transition", args)
+
     def set_duck(
         self,
         track: str,
@@ -448,6 +472,13 @@ class ToolBox:
                 wanted_out = clip_doc["fade_out"] if index == last else 0.0
                 piece["fade_in"] = round(min(wanted_in, budget), 3)
                 piece["fade_out"] = round(min(wanted_out, budget - piece["fade_in"]), 3)
+                # a transition belongs to the head that was cut, so only the
+                # first piece keeps it — and only if it still fits
+                wanted_transition = clip_doc.get("transition_in", 0.0) if not index else 0.0
+                kept_transition = min(wanted_transition, budget)
+                piece["transition_in"] = (
+                    round(kept_transition, 3) if kept_transition >= 2 / fps else 0.0
+                )
                 clips.append(piece)
 
             cut.append(
@@ -638,6 +669,7 @@ class ToolBox:
             "set_speed": self.set_speed,
             "set_audio": self.set_audio,
             "set_fade": self.set_fade,
+            "set_transition": self.set_transition,
             "set_duck": self.set_duck,
             "cut_silences": self.cut_silences,
             "cut_fillers": self.cut_fillers,
@@ -933,6 +965,32 @@ def tool_schemas(include_edits: bool = True) -> list[dict[str, Any]]:
                     "clip_id": _string("clip id"),
                     "fade_in": {"type": "number", "minimum": 0, "description": "seconds"},
                     "fade_out": {"type": "number", "minimum": 0, "description": "seconds"},
+                },
+                ["track", "clip_id"],
+            ),
+        },
+        {
+            "name": "set_transition",
+            "description": "Blend a video clip's head with the clip before it on the same "
+            "track: a cross-dissolve or a wipe, centred on the cut and using unused media "
+            "from both sides as handle. The clips must already meet exactly "
+            "(timeline_start = clip:<previous>.end), the transition may be no longer than "
+            "either clip, and neither clip may fade at that edge. The timeline keeps its "
+            "length. transition_in 0 removes it.",
+            "parameters": _object(
+                {
+                    "track": _string("video track id"),
+                    "clip_id": _string("incoming clip id"),
+                    "transition_in": {
+                        "type": "number",
+                        "minimum": 0,
+                        "description": "seconds the blend lasts, e.g. 0.6",
+                    },
+                    "transition_kind": {
+                        "type": "string",
+                        "enum": ["dissolve", "wipe"],
+                        "description": "dissolve fades the two pictures, wipe sweeps left",
+                    },
                 },
                 ["track", "clip_id"],
             ),

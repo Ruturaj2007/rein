@@ -800,6 +800,15 @@ PAGE = """<!doctype html>
   .fade.in  { left: 0;  background: linear-gradient(90deg, rgba(0,0,0,.8), rgba(0,0,0,0)); }
   .fade.out { right: 0; background: linear-gradient(90deg, rgba(0,0,0,0), rgba(0,0,0,.8)); }
 
+  .trans {
+    position: absolute; top: 0; bottom: 0; z-index: 2; pointer-events: none;
+    background: repeating-linear-gradient(
+      135deg, rgba(169, 194, 173, .22) 0 1px, rgba(169, 194, 173, 0) 1px 5px
+    );
+  }
+  .trans.in  { left: 0;  border-right: 1px solid rgba(169, 194, 173, .26); }
+  .trans.out { right: 0; border-left: 1px solid rgba(169, 194, 173, .26); }
+
   .duck {
     position: absolute; top: 0; bottom: 0; z-index: 2; pointer-events: none;
     background: rgba(0, 0, 0, .34);
@@ -884,6 +893,15 @@ PAGE = """<!doctype html>
     font-variant-numeric: tabular-nums;
   }
   .field input:focus {
+    outline: none; border-color: rgba(255, 255, 255, .2); background: rgba(255, 255, 255, .045);
+  }
+  .field select {
+    width: 100%; padding: 6px 8px; border-radius: 6px;
+    border: 1px solid var(--line); background: rgba(255, 255, 255, .025);
+    color: var(--text); font: 11.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+    appearance: none; cursor: pointer;
+  }
+  .field select:focus {
     outline: none; border-color: rgba(255, 255, 255, .2); background: rgba(255, 255, 255, .045);
   }
 
@@ -1202,6 +1220,16 @@ function describe(op) {
     if (a.fade_out !== undefined) parts.push("out " + a.fade_out + "s");
     return {verb: "Faded", subject: clipId(a), detail: parts.join("  \u00b7  ")};
   }
+  if (op.op === "set_transition") {
+    const kind = a.transition_kind || "dissolve";
+    const seconds = a.transition_in;
+    if (seconds === 0) return {verb: "Cleared transition on", subject: clipId(a), detail: ""};
+    return {
+      verb: "Blended",
+      subject: clipId(a),
+      detail: kind + (seconds === undefined ? "" : " " + seconds + "s"),
+    };
+  }
   if (op.op === "set_duck") {
     const parts = [];
     if (a.duck_db !== undefined) parts.push(a.duck_db + " dB under speech");
@@ -1261,6 +1289,7 @@ function renderTimeline(s) {
     return;
   }
   table.hidden = false;
+  const blockAt = new Map();
   const duration = s.timeline.duration || 0;
   let clipCount = 0;
   for (const track of s.timeline.tracks) clipCount += track.clips.length;
@@ -1284,8 +1313,12 @@ function renderTimeline(s) {
       block.style.left = left + "%";
       block.style.width = width + "%";
       block.title = clip.id + "  \u00b7  " + fmt(clip.start) + "\u2013" + fmt(clip.end) + "  \u00b7  media " + clip.media + ((clip.speed || 1) === 1 ? "" : "  \u00b7  " + Number(clip.speed).toFixed(2) + "x");
+      if (Number(clip.transition_in || 0) > 0) {
+        block.title += "  \u00b7  " + (clip.transition_kind || "dissolve") + " " + Number(clip.transition_in).toFixed(2) + "s in";
+      }
       block.dataset.track = track.id;
       block.dataset.clip = clip.id;
+      blockAt.set(track.id + ":" + clip.id, block);
       block.append(el("span", "edge l"), el("span", "edge r"));
       const visible = Math.max(.0001, clip.end - clip.start);
       for (const [key, side] of [["fade_in", "in"], ["fade_out", "out"]]) {
@@ -1326,6 +1359,24 @@ function renderTimeline(s) {
     }
     row.append(lane);
     tracks.append(row);
+  }
+
+  // a transition is centred on the cut, so half of it belongs to each block
+  for (const track of s.timeline.tracks) {
+    for (let index = 1; index < track.clips.length; index += 1) {
+      const clip = track.clips[index];
+      const seconds = Number(clip.transition_in || 0);
+      if (!seconds) continue;
+      for (const [owner, side] of [[track.clips[index - 1], "out"], [clip, "in"]]) {
+        const block = blockAt.get(track.id + ":" + owner.id);
+        if (!block) continue;
+        const span = Math.max(.0001, owner.end - owner.start);
+        const band = el("span", "trans " + side);
+        band.style.width = Math.min(100, (seconds / 2 / span) * 100) + "%";
+        band.title = (clip.transition_kind || "dissolve") + " " + seconds.toFixed(3) + "s  \u00b7  cut at " + fmt(clip.start);
+        block.append(band);
+      }
+    }
   }
 
   const markers = Object.entries(s.timeline.markers || {});
@@ -1666,6 +1717,21 @@ function addField(host, label, value, step, commit, decimals = 3) {
   host.append(field);
 }
 
+function addChoice(host, label, value, options, commit) {
+  const field = el("div", "field");
+  field.append(el("label", null, label));
+  const select = el("select");
+  for (const option of options) {
+    const node = el("option", null, option);
+    node.value = option;
+    if (option === value) node.selected = true;
+    select.append(node);
+  }
+  select.addEventListener("change", () => commit(select.value));
+  field.append(select);
+  host.append(field);
+}
+
 function renderInspector() {
   const block = document.getElementById("inspector");
   const fields = document.getElementById("fields");
@@ -1747,6 +1813,18 @@ function renderInspector() {
   });
   addField(fields, "Fade in", clip.fade_in ?? 0, step, (value) => fade("fade_in", value));
   addField(fields, "Fade out", clip.fade_out ?? 0, step, (value) => fade("fade_out", value));
+  if (track.kind === "video") {
+    const transition = (key, value) => edit({
+      op: "set_transition",
+      args: {track: track.id, clip_id: clip.id, [key]: value},
+    });
+    addField(fields, "Transition", clip.transition_in ?? 0, step, (value) =>
+      transition("transition_in", Math.max(0, value))
+    );
+    addChoice(fields, "Blend", clip.transition_kind || "dissolve", ["dissolve", "wipe"], (value) =>
+      transition("transition_kind", value)
+    );
+  }
 }
 
 function beginDrag(event, track, clip, lane) {

@@ -174,6 +174,41 @@ def test_set_fade_and_undo(session, project_path):
     assert (clip["fade_in"], clip["fade_out"]) == (0.0, 0.0)
 
 
+def test_set_transition_and_undo(tmp_path):
+    for name in PROBES:
+        (tmp_path / name).write_bytes(b"\0")
+    data = make_project().model_dump(mode="json")
+    data["tracks"][0]["clips"][1]["source_in"] = "0.2s"
+    path = tmp_path / "project.json"
+    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    session = EditSession(path, author="agent", probe_fn=fake_probe)
+
+    result = session.apply(
+        "set_transition",
+        {"track": "v1", "clip_id": "c2", "transition_in": 0.4, "transition_kind": "wipe"},
+    )
+    assert result["ok"], result
+    clip = json.loads(path.read_text())["tracks"][0]["clips"][1]
+    assert (clip["transition_in"], clip["transition_kind"]) == (0.4, "wipe")
+
+    result = session.undo()
+    assert result["ok"], result
+    clip = json.loads(path.read_text())["tracks"][0]["clips"][1]
+    assert (clip["transition_in"], clip["transition_kind"]) == (0.0, "dissolve")
+
+
+def test_a_transition_without_a_head_handle_is_refused(session, project_path):
+    before = project_path.read_text()
+    result = session.apply(
+        "set_transition", {"track": "v1", "clip_id": "c2", "transition_in": 0.4}
+    )
+    assert not result["ok"]
+    # c2 starts at 1s against c1's end, but it has no media before its in point
+    assert result["error"]["code"] == "TRANSITION_NO_HANDLE"
+    assert project_path.read_text() == before
+    assert read_log(project_path) == []
+
+
 def test_set_duck_and_undo(session, project_path):
     result = session.apply(
         "set_duck", {"track": "a1", "clip_id": "m1", "duck_db": -12, "duck_pad": 0.4}

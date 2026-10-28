@@ -236,6 +236,92 @@ def test_render_dips_to_black_between_clips(media_dir, tmp_path):
     assert _luma(output, 2.7) > 60
 
 
+def _solid(directory, name: str, color: str) -> None:
+    ffmpeg(
+        "-f", "lavfi", "-i", f"color=c={color}:size=160x90:rate=10:duration=2",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p",
+        str(directory / name),
+    )
+
+
+def _rgb(video, at_s: float) -> tuple[int, int, int]:
+    """One frame's average colour, decoded as a single RGB pixel."""
+    result = subprocess.run(
+        [
+            "ffmpeg", "-hide_banner", "-loglevel", "error",
+            "-ss", str(at_s), "-i", str(video),
+            "-frames:v", "1", "-vf", "scale=1:1",
+            "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
+        ],
+        capture_output=True,
+        check=True,
+    )
+    return tuple(result.stdout[:3])
+
+
+def _dissolve_project(kind: str = "dissolve") -> dict:
+    return {
+        "name": "dissolve",
+        "fps": 10,
+        "width": 160,
+        "height": 90,
+        "media": [
+            {"id": "red", "path": "red.mp4", "kind": "video"},
+            {"id": "blue", "path": "blue.mp4", "kind": "video"},
+        ],
+        "tracks": [
+            {
+                "id": "v1",
+                "kind": "video",
+                "clips": [
+                    {
+                        "kind": "video", "id": "c1", "media": "red",
+                        "source_in": "0s", "source_out": "1.2s", "timeline_start": "0s",
+                    },
+                    {
+                        "kind": "video", "id": "c2", "media": "blue",
+                        "source_in": "0.4s", "source_out": "1.6s",
+                        "timeline_start": "clip:c1.end",
+                        "transition_in": 0.4, "transition_kind": kind,
+                    },
+                ],
+            }
+        ],
+    }
+
+
+def test_a_dissolve_blends_halfway_across_the_cut(tmp_path):
+    _solid(tmp_path, "red.mp4", "red")
+    _solid(tmp_path, "blue.mp4", "blue")
+    report = validate(Project.model_validate(_dissolve_project()), tmp_path)
+    assert report.ok, [i.message for i in report.issues]
+    assert report.resolved.tracks["v1"][1].transition_in == 4
+
+    output = tmp_path / "dissolve.mp4"
+    graph = " ".join(build_command(report.resolved, output))
+    # c1 renders 1.2s of picture plus 0.2s of handle; the 0.4s blend starts 1.0s in
+    assert "xfade=transition=fade:duration=0.400000:offset=1.000000" in graph
+    assert "acrossfade=d=0.400000" in graph
+
+    render(report.resolved, output)
+    duration = float(probe_output(output)["format"]["duration"])
+    assert duration == pytest.approx(2.4, abs=0.2)
+
+    before, middle, after = _rgb(output, 0.8), _rgb(output, 1.2), _rgb(output, 1.6)
+    assert before[0] > 150 and before[2] < 80
+    assert middle[0] > 60 and middle[2] > 60
+    assert after[2] > 150 and after[0] < 80
+
+
+def test_a_wipe_is_a_different_xfade_but_the_same_fold(tmp_path):
+    _solid(tmp_path, "red.mp4", "red")
+    _solid(tmp_path, "blue.mp4", "blue")
+    report = validate(Project.model_validate(_dissolve_project("wipe")), tmp_path)
+    assert report.ok, [i.message for i in report.issues]
+    graph = " ".join(build_command(report.resolved, tmp_path / "out.mp4"))
+    assert "xfade=transition=wipeleft:duration=0.400000:offset=1.000000" in graph
+
+
 def _rms(video, at_s: float) -> float:
     """RMS of a short audio slice, decoded as raw 32-bit mono floats."""
     result = subprocess.run(

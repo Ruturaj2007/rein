@@ -2,7 +2,7 @@
 
 A harness for LLM video editing. The LLM decides *what* to edit; rein owns *how* — deterministic timing, validated timelines, frame-accurate rendering, and an auditable edit history.
 
-v0.3 turns the engine into an editor: an agent loop over the timeline, word- and shot-accurate cut points from the media index, an append-only op log with undo, a live localhost preview, and an MCP server so any MCP client can drive it. v0.4 makes the preview a shared editing surface: drag clips, trim edges, and edit fields in the page, with every human edit validated, attributed, logged, and undoable exactly like the agent's. v0.5 adds the rest of the editorial vocabulary — transcript captions, per-clip speed, a beat grid with `beat:` cut anchors, review notes the agent can read, and an agent you can run from the preview page and approve edit by edit. v0.6 is the mix: fades that dip to black inside a cut, and music that steps back on its own whenever somebody talks. v0.7 is the rough cut: dead air disappears as one undoable edit per track, and v0.8 finishes the job with the filler words the transcript already knows about.
+v0.3 turns the engine into an editor: an agent loop over the timeline, word- and shot-accurate cut points from the media index, an append-only op log with undo, a live localhost preview, and an MCP server so any MCP client can drive it. v0.4 makes the preview a shared editing surface: drag clips, trim edges, and edit fields in the page, with every human edit validated, attributed, logged, and undoable exactly like the agent's. v0.5 adds the rest of the editorial vocabulary — transcript captions, per-clip speed, a beat grid with `beat:` cut anchors, review notes the agent can read, and an agent you can run from the preview page and approve edit by edit. v0.6 is the mix: fades that dip to black inside a cut, and music that steps back on its own whenever somebody talks. v0.7 is the rough cut: dead air disappears as one undoable edit per track, and v0.8 finishes the job with the filler words the transcript already knows about. v0.9 makes the cut itself editable: cross-dissolves and wipes centred on a join, rendered from handle frames so the timeline keeps its length.
 
 ## Install
 
@@ -49,6 +49,7 @@ rein mcp      <project.json> [--read-only]
 rein undo     <project.json>
 rein log      <project.json> [-n N]
 rein tighten  <project.json> --track v1 [--clip ID] [--what silences|fillers|both] [--min-gap 0.4] [--pad 0.1] [--filler-pad 0]
+rein transition <project.json> --track v1 --clip ID --seconds 0.6 [--kind dissolve|wipe]
 rein render   <project.json> [-o out.mp4] [--proxy] [--captions]
 rein captions <project.json> [-o cues.srt]
 rein demo     [--dir rein-demo]
@@ -141,9 +142,26 @@ $ rein agent project.json "dip to black between the two shots" --auto
 [4] set_fade {"track":"v1","clip_id":"c2","fade_in":0.5} -> ok
 ```
 
-A fade lives inside its own clip, so it never moves a cut or makes two clips overlap — the `TRACK_OVERLAP` invariant is untouched and a dip to black is two adjacent clips each ramping to their own edge. Video uses `fade=t=in/out`, audio the matching `afade` over the same span, and the validator refuses a fade that is longer than the clip (`FADE_TOO_LONG`, with the clip's own duration in the hint). Cross-dissolves and wipes still need frames that belong to neither clip, so they remain on the roadmap.
+A fade lives inside its own clip, so it never moves a cut or makes two clips overlap — the `TRACK_OVERLAP` invariant is untouched and a dip to black is two adjacent clips each ramping to their own edge. Video uses `fade=t=in/out`, audio the matching `afade` over the same span, and the validator refuses a fade that is longer than the clip (`FADE_TOO_LONG`, with the clip's own duration in the hint).
 
 The inspector edits both fields, and the timeline draws the ramp on the clip bar, so a dip is visible before it is rendered.
+
+### Transitions
+
+A clip can declare a blend on its incoming cut: `transition_in` in seconds and `transition_kind` as `dissolve` or `wipe`. The cut must be exact — the incoming clip starts where the outgoing one ends — and both sides must have unused media to lend, because the blend is centred on the cut and takes half its length from each side:
+
+```
+$ rein transition project.json --track v1 --clip c2 --seconds 0.6 --kind dissolve
+c2: dissolve 0.600s centred on the cut at 2.500s
+timeline: 4.000s
+
+$ rein render project.json -o dissolve.mp4
+rendered dissolve.mp4
+```
+
+The render is still 4.000 s — exactly as long as the hard-cut version. The incoming clip starts 0.3 s early in its source, the outgoing clip plays 0.3 s past its out point, and `xfade` blends them across the join; their sound is joined with `acrossfade`. A frame-by-frame comparison of the two renders confines the difference to the 0.6 s around the cut — deepest exactly at 2.5 s, gone by 2.8 s — while the picture outside that window matches the hard cut.
+
+The validator refuses a transition that cannot be drawn instead of quietly dropping the field: `TRANSITION_NOT_JOINED` (a gap, or a blend on the very first clip), `TRANSITION_TOO_LONG` (longer than either clip), `TRANSITION_TOO_SHORT` (under two frames), `TRANSITION_NO_HANDLE` (a clip trimmed flush to its media, with a hint naming which one), and `TRANSITION_FADE_CONFLICT` (a fade and a blend on the same edge). The inspector's Transition and Blend fields and the `set_transition` tool post the same validated op, and the timeline hatches both halves of the join so the blend is visible before it is rendered.
 
 ### Ducking
 
@@ -248,7 +266,7 @@ captions: 2 cues -> .rein/captions.srt
 `rein agent` runs an OpenAI-compatible model (`deepseek-v4.1-flash` on TokenHarbor by default) against the timeline tools:
 
 - **Read:** `get_timeline`, `get_digest`, `search_transcript`, `get_context`, `get_shots`, `get_silences`, `get_beats`, `get_comments`, `view_frames`
-- **Edit:** `add_clip`, `trim_clip`, `trim_head`, `move_clip`, `remove_clip`, `set_speed`, `set_audio`, `set_fade`, `set_duck`, `cut_silences`, `cut_fillers`, `set_marker`, `remove_marker`, `add_comment`, `resolve_comment`, `undo`
+- **Edit:** `add_clip`, `trim_clip`, `trim_head`, `move_clip`, `remove_clip`, `set_speed`, `set_audio`, `set_fade`, `set_duck`, `set_transition`, `cut_silences`, `cut_fillers`, `set_marker`, `remove_marker`, `add_comment`, `resolve_comment`, `undo`
 - **Finish:** `finish`
 
 The system prompt forbids invented timestamps and requires reading the material first. Cut points come from word, shot and beat addresses; the model proposes, rein resolves.
@@ -289,7 +307,7 @@ $ rein agent edit/project.json "cut the pricing answer to its two best sentences
 
 `rein preview` serves a dashboard on `127.0.0.1:8765` (override with `--host/--port`). It shows the resolved timeline, markers, validation issues, recent edits, and a 360p proxy video. When `project.json` changes — from the agent, the CLI, or the page itself — the server re-renders in the background and the page swaps in the new cut.
 
-The page is also an editor. Click a clip (timeline or table) to open the inspector, drag a clip body to move it, drag an edge to trim it; use the inspector for exact in/out/start values, speed, audio gain, fade in/out and, on a music clip, duck depth and padding. Fade ramps and the shaded duck windows draw on the clip bars. There is a Remove button for the selected clip, *Cut pauses* and *Cut fillers* buttons that tighten the selected clip — or the whole picture track when nothing is selected — through `/api/cut`, and an Undo button for the last edit, disabled once everything in the log is undone. Edits post as JSON to `/api/edit`, `/api/cut` and `/api/undo` and go through the same validated `EditSession` as every other author, recorded as `human` in the op log. Refused edits leave the project untouched and surface the issue code and message in the page. History keeps every record, dimming and striking through the ones a later undo rolled back. The server only accepts same-origin JSON requests.
+The page is also an editor. Click a clip (timeline or table) to open the inspector, drag a clip body to move it, drag an edge to trim it; use the inspector for exact in/out/start values, speed, audio gain, fade in/out, a transition on the incoming cut of a video clip, and, on a music clip, duck depth and padding. Fade ramps, transition hatches and the shaded duck windows draw on the clip bars. There is a Remove button for the selected clip, *Cut pauses* and *Cut fillers* buttons that tighten the selected clip — or the whole picture track when nothing is selected — through `/api/cut`, and an Undo button for the last edit, disabled once everything in the log is undone. Edits post as JSON to `/api/edit`, `/api/cut` and `/api/undo` and go through the same validated `EditSession` as every other author, recorded as `human` in the op log. Refused edits leave the project untouched and surface the issue code and message in the page. History keeps every record, dimming and striking through the ones a later undo rolled back. The server only accepts same-origin JSON requests.
 
 Two more panels live on the same surface:
 
@@ -338,8 +356,8 @@ Everything under `.rein/` is gitignored; the directory is disposable except `ops
 - [x] v0.6 — clip fades (dip to black), music ducking driven by the transcript
 - [x] v0.7 — dead-air tightening: `cut_silences` / `rein tighten`, one undoable `replace_clips` per track, edits described in words in the op log
 - [x] v0.8 — filler words: `cut_fillers`, `--what both`, honest word-level reports, undo that steps back through history, History that shows reverted edits
-- [ ] cross-dissolves and wipes (need handle frames and overlap modeling); multi-track video compositing
-- [ ] Remotion composition layer for procedural animation
+- [x] v0.9 — transitions: cross-dissolves and wipes centred on a join, handle validation, `set_transition` in the tools, CLI, inspector and overlay
+- [ ] multi-track video compositing; Remotion composition layer for procedural animation
 - [ ] macOS app shell (Tauri + React embedding Remotion Player)
 
-Known gaps: one video track and at most one additional audio track; index quality on messy real-world audio is only tested on synthetic speech; captions are burned as a soft subtitle track rather than styled overlays, because the local ffmpeg has no libass; beat detection is tuned on synthetic clicks and music, and a speech-only file yields a weak grid (check `strength` before cutting on it); ducking is a hard knee on sentence spans — no sidechain look-ahead, no release curve, and a project with no indexed voice has nothing to duck under; tightening leaves a jump cut at every splice — which is what a tighten is for, but a smooth one needs handles and cross-dissolves — and a filler cut trusts word timings that are only accurate to about 50 ms, so an unusually long "um" can lose a frame of the next word; the agent loop is verified live against TokenHarbor's free `deepseek-v4.1-flash:free` tier on short narrated fixtures, not yet on long real footage.
+Known gaps: one video track and at most one additional audio track; index quality on messy real-world audio is only tested on synthetic speech; captions are burned as a soft subtitle track rather than styled overlays, because the local ffmpeg has no libass; beat detection is tuned on synthetic clicks and music, and a speech-only file yields a weak grid (check `strength` before cutting on it); ducking is a hard knee on sentence spans — no sidechain look-ahead, no release curve, and a project with no indexed voice has nothing to duck under; transitions are two-way dissolves and wipes only, need unused frames on both sides of the cut, and cannot blend a clip trimmed flush to its media; tightening leaves a jump cut at every splice — which is what a tighten is for, and a smooth one needs a transition set afterwards — and a filler cut trusts word timings that are only accurate to about 50 ms, so an unusually long "um" can lose a frame of the next word; the agent loop is verified live against TokenHarbor's free `deepseek-v4.1-flash:free` tier on short narrated fixtures, not yet on long real footage.

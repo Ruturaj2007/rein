@@ -50,6 +50,8 @@ class ResolvedClip:
     fade_out: float = 0.0
     duck_db: float = 0.0
     duck_pad: float = 0.0
+    transition_in: int = 0
+    transition_kind: str = "dissolve"
 
     @property
     def timeline_end(self) -> int:
@@ -308,6 +310,12 @@ def resolve(
                         f"clip {clip.id!r} is shorter than one timeline frame at {speed}x",
                         "use a slower speed or a longer source range",
                     )
+                transition_seconds = float(getattr(clip, "transition_in", 0.0))
+                transition_frames = seconds_to_frames(transition_seconds, fps)
+                if transition_seconds > 0 and transition_frames < 1:
+                    # a blend shorter than a frame is still a request; let the
+                    # validator say it is too short rather than drop it silently
+                    transition_frames = 1
                 resolved_by_track[track.id].append(
                     ResolvedClip(
                         clip_id=clip.id,
@@ -325,6 +333,10 @@ def resolve(
                         fade_out=float(getattr(clip, "fade_out", 0.0)),
                         duck_db=float(getattr(clip, "duck_db", 0.0)),
                         duck_pad=float(getattr(clip, "duck_pad", 0.0)),
+                        transition_in=transition_frames,
+                        transition_kind=str(
+                            getattr(clip, "transition_kind", "dissolve")
+                        ),
                     )
                 )
                 clip_ranges[clip.id] = (start, start + duration)

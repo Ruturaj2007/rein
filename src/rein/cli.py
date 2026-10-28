@@ -476,6 +476,51 @@ def cmd_tighten(args) -> int:
     return status
 
 
+def cmd_transition(args) -> int:
+    path = Path(args.project)
+    session = EditSession(path, author="human")
+    toolbox = ToolBox(path, session, probe_fn=session.probe_fn)
+    result = toolbox.call(
+        "set_transition",
+        {
+            "track": args.track,
+            "clip_id": args.clip,
+            "transition_in": args.seconds,
+            "transition_kind": args.kind,
+        },
+    )
+    if not result.get("ok"):
+        error = result.get("error") or {}
+        print(
+            f"transition failed: {error.get('code', 'ERROR')}: {error.get('message', '')}",
+            file=sys.stderr,
+        )
+        if error.get("hint"):
+            print(f"  hint: {error['hint']}", file=sys.stderr)
+        return 1
+    timeline = result["timeline"]
+    clip = next(
+        (
+            item
+            for track in timeline["tracks"]
+            if track["id"] == args.track
+            for item in track["clips"]
+            if item["id"] == args.clip
+        ),
+        None,
+    )
+    seconds = (clip or {}).get("transition_in") or 0
+    if seconds:
+        print(
+            f"{args.clip}: {clip['transition_kind']} {seconds:.3f}s centred on the cut "
+            f"at {clip['start']:.3f}s"
+        )
+    else:
+        print(f"{args.clip}: transition cleared")
+    print(f"timeline: {timeline['duration']:.3f}s")
+    return 0
+
+
 def _run(cmd: list[str]) -> None:
     result = subprocess.run(cmd, capture_output=True, text=True)
     if result.returncode != 0:
@@ -610,6 +655,21 @@ def main(argv: list[str] | None = None) -> int:
         help="seconds cut on each side of a filler word (default 0, timings are ~50ms)",
     )
     p.set_defaults(func=cmd_tighten)
+
+    p = sub.add_parser("transition", help="blend a clip's head into the clip before it")
+    p.add_argument("project")
+    p.add_argument("--track", required=True, help="video track id, e.g. v1")
+    p.add_argument("--clip", required=True, help="the incoming clip on that cut")
+    p.add_argument(
+        "--seconds", type=float, required=True, help="blend length; 0 clears it"
+    )
+    p.add_argument(
+        "--kind",
+        choices=("dissolve", "wipe"),
+        default="dissolve",
+        help="dissolve fades the pictures; wipe sweeps left (default: dissolve)",
+    )
+    p.set_defaults(func=cmd_transition)
 
     p = sub.add_parser("render", help="render a project to mp4")
     p.add_argument("project")

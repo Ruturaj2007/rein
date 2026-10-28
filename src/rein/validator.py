@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -8,7 +9,7 @@ from .media import MediaError, MediaProbe, probe as default_probe
 from .models import AudioClip, Project
 from .resolver import ResolveError, ResolvedTimeline, resolve
 from .source_index import SourceIndex
-from .timecode import format_time
+from .timecode import format_time, seconds_to_frames
 
 
 @dataclass
@@ -184,6 +185,99 @@ def validate(
                     f"(overlap {format_time(overlap, resolved.fps)})",
                     f"set timeline_start to {format_time(earlier.timeline_end, resolved.fps)} or later",
                 )
+
+    video_id = resolved.video_track_id
+    video_clips = resolved.tracks.get(video_id, []) if video_id else []
+    for index, incoming in enumerate(video_clips):
+        d = incoming.transition_in
+        if d <= 0:
+            continue
+        path = f"tracks[{video_id}].clips[{incoming.clip_id}]"
+        if index == 0:
+            err(
+                "TRANSITION_NOT_JOINED",
+                path,
+                f"clip {incoming.clip_id!r} starts the video track, so there is no cut to "
+                f"dissolve from",
+                "transition_in belongs on the incoming half of a cut; set it to 0 here",
+            )
+            continue
+        outgoing = video_clips[index - 1]
+        if outgoing.timeline_end != incoming.timeline_start:
+            err(
+                "TRANSITION_NOT_JOINED",
+                path,
+                f"a transition needs the clips to meet: {outgoing.clip_id!r} ends at "
+                f"{format_time(outgoing.timeline_end, resolved.fps)} but "
+                f"{incoming.clip_id!r} starts at "
+                f"{format_time(incoming.timeline_start, resolved.fps)}",
+                f"set timeline_start to "
+                f"{format_time(outgoing.timeline_end, resolved.fps)} or drop the transition",
+            )
+            continue
+        if d < 2:
+            err(
+                "TRANSITION_TOO_SHORT",
+                path,
+                f"transition_in is {d} frame at {resolved.fps} fps",
+                f"a transition needs at least two frames; try {2 / resolved.fps:.3f}s",
+            )
+            continue
+        shortest = min(outgoing.duration, incoming.duration)
+        if d > shortest:
+            err(
+                "TRANSITION_TOO_LONG",
+                path,
+                f"transition_in is {format_time(d, resolved.fps)} but the cut joins clips of "
+                f"{format_time(outgoing.duration, resolved.fps)} and "
+                f"{format_time(incoming.duration, resolved.fps)}",
+                "a transition can be no longer than either clip; "
+                f"use {format_time(shortest, resolved.fps)} or less",
+            )
+            continue
+        if incoming.fade_in > 0 or outgoing.fade_out > 0:
+            named = []
+            if outgoing.fade_out > 0:
+                named.append(f"{outgoing.clip_id!r} fades out")
+            if incoming.fade_in > 0:
+                named.append(f"{incoming.clip_id!r} fades in")
+            err(
+                "TRANSITION_FADE_CONFLICT",
+                path,
+                f"a transition and a dip to black both claim this cut: {', '.join(named)}",
+                "a transition already blends the two clips; drop the fade at this edge",
+            )
+            continue
+        # the blend is centred on the cut, so both clips give up half of it
+        # as handle: the outgoing clip plays past its out point, the incoming
+        # one starts before its in point
+        head, tail = d // 2, d - d // 2
+        after = math.ceil(tail * outgoing.speed)
+        before = math.ceil(head * incoming.speed)
+        out_frames = seconds_to_frames(
+            resolved.probes[outgoing.media_id].duration, resolved.fps
+        )
+        in_frames = seconds_to_frames(
+            resolved.probes[incoming.media_id].duration, resolved.fps
+        )
+        if outgoing.source_out + after > out_frames:
+            err(
+                "TRANSITION_NO_HANDLE",
+                path,
+                f"the transition needs {after} source frames of handle after "
+                f"{outgoing.clip_id!r}'s out point, but its media runs out after "
+                f"{format_time(out_frames - outgoing.source_out, resolved.fps)}",
+                "trim the outgoing clip a little earlier, or shorten the transition",
+            )
+        if incoming.source_in - before < 0:
+            err(
+                "TRANSITION_NO_HANDLE",
+                path,
+                f"the transition needs {before} source frames of handle before "
+                f"{incoming.clip_id!r}'s in point, but only "
+                f"{format_time(incoming.source_in, resolved.fps)} of media comes before it",
+                "trim the incoming clip a little later, or shorten the transition",
+            )
 
     for clips in resolved.tracks.values():
         for clip in clips:

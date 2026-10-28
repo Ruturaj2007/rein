@@ -180,6 +180,37 @@ def test_fades_stay_on_the_outer_edges_and_fit_their_span(env):
     assert fades == [(0.1, 0.0), (0.0, 0.0), (0.0, 0.3)]
 
 
+def test_a_transition_stays_on_the_head_that_was_cut(tmp_path):
+    """A cut inside the clip must not replicate the blend onto every new join."""
+    for name in PROBES:
+        (tmp_path / name).write_bytes(b"\0")
+    path = tmp_path / "project.json"
+    path.write_text(
+        json.dumps(
+            project_dict(
+                [
+                    {
+                        "kind": "video", "id": "c1", "media": "a",
+                        "source_in": "0s", "source_out": "1s", "timeline_start": "0s",
+                    },
+                    {
+                        "kind": "video", "id": "c2", "media": "a",
+                        "source_in": "1s", "source_out": "3s", "timeline_start": "1s",
+                        "transition_in": 0.4,
+                    },
+                ]
+            )
+        )
+    )
+    seed_index(tmp_path, [(2000, 2200)])
+    result = box_for(path).cut_silences("v1", "c2", min_gap=0.1, pad=0.1)
+    assert result["ok"], result
+    clips = clips_of(path, "v1")
+    assert [c["id"] for c in clips] == ["c1", "c2", "c2s1"]
+    assert clips[1]["transition_in"] == 0.4
+    assert clips[2].get("transition_in", 0) == 0
+
+
 def test_cut_silences_tightens_a_whole_track_and_leaves_music_alone(env):
     data = json.loads(env.read_text())
     data["tracks"][0]["clips"].append(

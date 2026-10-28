@@ -16,6 +16,8 @@ from typing import Any
 GAIN_FIELDS = ("gain_db",)
 FADE_FIELDS = ("fade_in", "fade_out")
 DUCK_FIELDS = ("duck_db", "duck_pad")
+TRANSITION_FIELDS = ("transition_in", "transition_kind")
+TRANSITION_KINDS = ("dissolve", "wipe")
 
 
 def _replacement_clips(
@@ -182,6 +184,25 @@ def build_inverse(doc: dict[str, Any], op: str, args: dict[str, Any]) -> dict[st
             "args": {"track": track_id, "clip_id": clip_id, **fields},
         }
 
+    if op == "set_transition":
+        track_id, clip_id = _require_clip_args(args)
+        clip = _clip(_track(doc, track_id), clip_id)
+        if clip.get("kind") != "video":
+            raise OpError("BAD_ARGS", f"clip {clip_id!r} is not a video clip")
+        fields = {
+            key: clip.get(key, 0.0 if key == "transition_in" else "dissolve")
+            for key in TRANSITION_FIELDS
+            if key in args
+        }
+        if not fields:
+            raise OpError(
+                "BAD_ARGS", f"set_transition needs one of {', '.join(TRANSITION_FIELDS)}"
+            )
+        return {
+            "op": "set_transition",
+            "args": {"track": track_id, "clip_id": clip_id, **fields},
+        }
+
     if op == "replace_clips":
         track, _ = _replacement_clips(doc, args)
         return {
@@ -313,6 +334,33 @@ def apply_op(doc: dict[str, Any], op: str, args: dict[str, Any]) -> None:
                 changed = True
         if not changed:
             raise OpError("BAD_ARGS", f"set_duck needs one of {', '.join(DUCK_FIELDS)}")
+        return
+
+    if op == "set_transition":
+        track_id, clip_id = _require_clip_args(args)
+        clip = _clip(_track(doc, track_id), clip_id)
+        if clip.get("kind") != "video":
+            raise OpError("BAD_ARGS", f"clip {clip_id!r} is not a video clip")
+        changed = False
+        if "transition_in" in args:
+            value = args["transition_in"]
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+                raise OpError("BAD_ARGS", "transition_in is a number of seconds, 0 or more")
+            clip["transition_in"] = float(value)
+            changed = True
+        if "transition_kind" in args:
+            kind = args["transition_kind"]
+            if kind not in TRANSITION_KINDS:
+                raise OpError(
+                    "BAD_ARGS",
+                    f"transition_kind is one of {', '.join(TRANSITION_KINDS)}, got {kind!r}",
+                )
+            clip["transition_kind"] = kind
+            changed = True
+        if not changed:
+            raise OpError(
+                "BAD_ARGS", f"set_transition needs one of {', '.join(TRANSITION_FIELDS)}"
+            )
         return
 
     if op == "replace_clips":

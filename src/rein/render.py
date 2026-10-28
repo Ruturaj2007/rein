@@ -1,12 +1,63 @@
 from __future__ import annotations
 
+import math
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Sequence
 
 from .duck import clip_windows
 from .resolver import ResolvedClip, ResolvedTimeline
-from .timecode import frames_to_seconds
+from .timecode import frames_to_seconds, seconds_to_frames
+
+_XFADE = {"dissolve": "fade", "wipe": "wipeleft"}
+
+
+@dataclass
+class _Portion:
+    """One stream to fold: a clip or a black gap, with its rendered length."""
+
+    v: str
+    a: str
+    duration: int
+    transition: int = 0
+    kind: str = "dissolve"
+
+
+def _fold(portions: list[_Portion], parts: list[str], fps: int) -> None:
+    """Join portions left to right, blending the cuts that carry a transition."""
+    if not portions:
+        return
+    current = portions[0]
+    for index in range(1, len(portions)):
+        nxt = portions[index]
+        last = index == len(portions) - 1
+        v_out = "vcat" if last else f"vx{index}"
+        a_out = "acat" if last else f"ax{index}"
+        if nxt.transition:
+            seconds = frames_to_seconds(nxt.transition, fps)
+            # xfade runs the incoming stream under the outgoing one for
+            # `duration`, starting at `offset` on the accumulated stream;
+            # a transition centred on the cut starts half before it
+            offset = frames_to_seconds(current.duration - nxt.transition, fps)
+            parts.append(
+                f"[{current.v}][{nxt.v}]xfade=transition={_XFADE[nxt.kind]}:"
+                f"duration={seconds:.6f}:offset={offset:.6f}[{v_out}]"
+            )
+            parts.append(
+                f"[{current.a}][{nxt.a}]acrossfade=d={seconds:.6f}:"
+                f"c1=tri:c2=tri[{a_out}]"
+            )
+            current = _Portion(
+                v_out, a_out, current.duration + nxt.duration - nxt.transition
+            )
+        else:
+            parts.append(f"[{current.v}][{nxt.v}]concat=n=2:v=1:a=0[{v_out}]")
+            parts.append(f"[{current.a}][{nxt.a}]concat=n=2:v=0:a=1[{a_out}]")
+            current = _Portion(v_out, a_out, current.duration + nxt.duration)
+    if len(portions) == 1:
+        parts.append(f"[{current.v}]null[vcat]")
+        parts.append(f"[{current.a}]anull[acat]")
 
 
 class RenderError(RuntimeError):
@@ -117,29 +168,49 @@ def build_command(
             parts.append(f"[{idx}:a]asplit={count}" + "".join(f"[{label}]" for label in labels))
             audio_pool[media_id] = labels
 
-    segs_v: list[str] = []
-    segs_a: list[str] = []
+    # a transition hands its two halves to the clips on either side of the
+    # cut: the incoming clip starts half a blend early, the outgoing one
+    # plays half a blend past its out point
+    heads: list[int] = []
+    tails: list[int] = []
+    for index, clip in enumerate(video_clips):
+        heads.append(clip.transition_in // 2 if index else 0)
+        following = video_clips[index + 1] if index + 1 < len(video_clips) else None
+        d = following.transition_in if following is not None else 0
+        tails.append(d - d // 2 if d else 0)
+
+    portions: list[_Portion] = []
     n = 0
     cursor = 0
-    for clip in video_clips:
+    for index, clip in enumerate(video_clips):
         if clip.timeline_start > cursor:
-            gap_s = frames_to_seconds(clip.timeline_start - cursor, fps)
+            gap_frames = clip.timeline_start - cursor
+            gap_s = frames_to_seconds(gap_frames, fps)
             gv, ga = f"gv{n}", f"ga{n}"
             parts.append(
                 f"color=c=black:s={width}x{height}:r={fps}:d={gap_s:.6f},"
-                f"setsar=1,format=yuv420p[{gv}]"
+                f"setsar=1,settb=AVTB,format=yuv420p[{gv}]"
             )
             parts.append(
                 f"anullsrc=r={sr}:cl=stereo,atrim=duration={gap_s:.6f},"
                 f"aformat=sample_rates={sr}:channel_layouts=stereo[{ga}]"
             )
-            segs_v.append(gv)
-            segs_a.append(ga)
+            portions.append(_Portion(gv, ga, gap_frames))
             n += 1
 
-        in_s = frames_to_seconds(clip.source_in, fps)
-        out_s = frames_to_seconds(clip.source_out, fps)
-        dur_s = frames_to_seconds(clip.duration, fps)
+        head, tail = heads[index], tails[index]
+        media_frames = seconds_to_frames(
+            timeline.probes[clip.media_id].duration, fps
+        )
+        src_in = clip.source_in - math.ceil(head * clip.speed) if head else clip.source_in
+        src_out = (
+            clip.source_out + math.ceil(tail * clip.speed) if tail else clip.source_out
+        )
+        src_in, src_out = max(0, src_in), min(media_frames, src_out)
+        in_s = frames_to_seconds(src_in, fps)
+        out_s = frames_to_seconds(src_out, fps)
+        dur_frames = int(round((src_out - src_in) / clip.speed))
+        dur_s = frames_to_seconds(dur_frames, fps)
         vlabel, alabel = f"v{n}", f"a{n}"
         speed = clip.speed
 
@@ -149,7 +220,7 @@ def build_command(
             f"setpts=(PTS-STARTPTS)/{speed:.6f},"
             f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
             f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps},"
-            f"format=yuv420p{_fade_video(clip, dur_s)}[{vlabel}]"
+            f"settb=AVTB,format=yuv420p{_fade_video(clip, dur_s)}[{vlabel}]"
         )
         fades = _fade_audio(clip, dur_s)
         if timeline.probes[clip.media_id].has_audio:
@@ -164,13 +235,19 @@ def build_command(
                 f"anullsrc=r={sr}:cl=stereo,atrim=duration={dur_s:.6f},"
                 f"aformat=sample_rates={sr}:channel_layouts=stereo{fades}[{alabel}]"
             )
-        segs_v.append(vlabel)
-        segs_a.append(alabel)
+        portions.append(
+            _Portion(
+                vlabel,
+                alabel,
+                dur_frames,
+                transition=clip.transition_in,
+                kind=clip.transition_kind,
+            )
+        )
         cursor = clip.timeline_end
         n += 1
 
-    parts.append("".join(f"[{s}]" for s in segs_v) + f"concat=n={len(segs_v)}:v=1:a=0[vcat]")
-    parts.append("".join(f"[{s}]" for s in segs_a) + f"concat=n={len(segs_a)}:v=0:a=1[acat]")
+    _fold(portions, parts, fps)
 
     music_labels: list[str] = []
     for i, clip in enumerate(audio_clips):

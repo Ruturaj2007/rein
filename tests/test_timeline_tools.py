@@ -222,6 +222,80 @@ def test_negative_fade_is_refused(toolbox, project_path):
     assert read(project_path)["tracks"][0]["clips"][0].get("fade_in", 0) == 0
 
 
+def _join_b(toolbox, start: float = 1.0) -> dict:
+    result = toolbox.call(
+        "add_clip",
+        {
+            "track": "v1",
+            "media": "b",
+            "source_in": 0.2,
+            "source_out": 1.0,
+            "timeline_start": start,
+        },
+    )
+    assert result["ok"], result
+    return result
+
+
+def test_set_transition_blends_a_butt_join(toolbox, project_path):
+    _join_b(toolbox)
+    result = toolbox.call(
+        "set_transition", {"track": "v1", "clip_id": "c2", "transition_in": 0.4}
+    )
+    assert result["ok"], result
+    clip = read(project_path)["tracks"][0]["clips"][1]
+    assert (clip["transition_in"], clip["transition_kind"]) == (0.4, "dissolve")
+    snapshot = {
+        c["id"]: c for t in result["timeline"]["tracks"] for c in t["clips"]
+    }
+    assert snapshot["c2"]["transition_in"] == 0.4
+    assert snapshot["c2"]["transition_kind"] == "dissolve"
+    # the blend sits on the cut; it does not stretch the timeline
+    assert result["timeline"]["duration"] == 1.8
+
+
+def test_set_transition_kind_and_clear(toolbox, project_path):
+    _join_b(toolbox)
+    assert toolbox.call(
+        "set_transition", {"track": "v1", "clip_id": "c2", "transition_kind": "wipe"}
+    )["ok"]
+    clip = read(project_path)["tracks"][0]["clips"][1]
+    assert clip["transition_kind"] == "wipe"
+
+    assert toolbox.call(
+        "set_transition", {"track": "v1", "clip_id": "c2", "transition_in": 0.4}
+    )["ok"]
+    result = toolbox.call(
+        "set_transition", {"track": "v1", "clip_id": "c2", "transition_in": 0}
+    )
+    assert result["ok"], result
+    assert read(project_path)["tracks"][0]["clips"][1]["transition_in"] == 0.0
+
+
+def test_set_transition_refuses_a_gap(toolbox):
+    _join_b(toolbox, start=1.5)
+    result = toolbox.call(
+        "set_transition", {"track": "v1", "clip_id": "c2", "transition_in": 0.4}
+    )
+    assert not result["ok"]
+    assert result["error"]["code"] == "TRANSITION_NOT_JOINED"
+    assert result["error"]["hint"]
+
+
+def test_set_transition_arguments(toolbox, project_path):
+    _join_b(toolbox)
+    for args in (
+        {"track": "v1", "clip_id": "c2"},
+        {"track": "v1", "clip_id": "c2", "transition_kind": "starwipe"},
+        {"track": "a1", "clip_id": "m1", "transition_in": 0.4},
+    ):
+        result = toolbox.call("set_transition", args)
+        assert not result["ok"], args
+        assert result["error"]["code"] == "BAD_ARGS"
+    clip = read(project_path)["tracks"][0]["clips"][1]
+    assert clip.get("transition_in", 0) == 0
+
+
 def test_set_duck_needs_an_indexed_voice(toolbox, project_path):
     result = toolbox.call("set_duck", {"track": "a1", "clip_id": "m1", "duck_db": -12})
     assert not result["ok"]

@@ -307,6 +307,54 @@ def test_edit_endpoint_applies_and_logs_human(server, project_path):
     assert records[-1]["author"] == "human"
 
 
+def test_edit_endpoint_sets_a_transition_on_a_cut(server, project_path):
+    wait_for(server, lambda s: s["preview"]["status"] == "ready")
+    for payload in (
+        {
+            "op": "trim_clip",
+            "args": {"track": "v1", "clip_id": "c1", "source_out": "0.8s"},
+        },
+        {
+            "op": "add_clip",
+            "args": {
+                "track": "v1",
+                "clip": {
+                    "kind": "video",
+                    "id": "c2",
+                    "media": "a",
+                    "source_in": "0.2s",
+                    "source_out": "1s",
+                    "timeline_start": "0.8s",
+                },
+            },
+        },
+        {
+            "op": "set_transition",
+            "args": {"track": "v1", "clip_id": "c2", "transition_in": 0.4},
+        },
+    ):
+        status, result = post(server, "/api/edit", payload)
+        assert status == 200 and result["ok"], result
+
+    data = json.loads(project_path.read_text())
+    c2 = data["tracks"][0]["clips"][1]
+    assert (c2["transition_in"], c2["transition_kind"]) == (0.4, "dissolve")
+    assert result["timeline"]["duration"] == 1.6
+    c2_view = [
+        clip
+        for track in result["timeline"]["tracks"]
+        if track["id"] == "v1"
+        for clip in track["clips"]
+        if clip["id"] == "c2"
+    ][0]
+    assert (c2_view["transition_in"], c2_view["transition_kind"]) == (0.4, "dissolve")
+    assert [record["op"] for record in read_log(project_path)] == [
+        "trim_clip",
+        "add_clip",
+        "set_transition",
+    ]
+
+
 def test_edit_endpoint_refuses_invalid_edit(server, project_path):
     wait_for(server, lambda s: s["preview"]["status"] == "ready")
     before = project_path.read_text()

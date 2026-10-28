@@ -38,6 +38,9 @@ def timeline_payload(project: Project, resolved: ResolvedTimeline) -> dict[str, 
                 entry["gain_db"] = clip.gain_db
                 entry["duck_db"] = clip.duck_db
                 entry["duck_pad"] = clip.duck_pad
+            else:
+                entry["transition_in"] = seconds(clip.transition_in, resolved.fps)
+                entry["transition_kind"] = clip.transition_kind
             clips.append(entry)
         tracks.append({"id": track.id, "kind": track.kind, "clips": clips})
 
