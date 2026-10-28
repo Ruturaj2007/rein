@@ -41,12 +41,18 @@ def timeline_payload(project: Project, resolved: ResolvedTimeline) -> dict[str, 
             else:
                 entry["transition_in"] = seconds(clip.transition_in, resolved.fps)
                 entry["transition_kind"] = clip.transition_kind
+                entry["x"] = clip.x
+                entry["y"] = clip.y
+                entry["scale"] = clip.scale
+                entry["opacity"] = clip.opacity
             clips.append(entry)
         tracks.append({"id": track.id, "kind": track.kind, "clips": clips})
 
     return {
         "name": project.name,
         "fps": resolved.fps,
+        "width": resolved.width,
+        "height": resolved.height,
         "duration": seconds(resolved.duration, resolved.fps),
         "tracks": tracks,
         "markers": {

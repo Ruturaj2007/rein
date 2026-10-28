@@ -18,6 +18,8 @@ FADE_FIELDS = ("fade_in", "fade_out")
 DUCK_FIELDS = ("duck_db", "duck_pad")
 TRANSITION_FIELDS = ("transition_in", "transition_kind")
 TRANSITION_KINDS = ("dissolve", "wipe")
+LAYOUT_FIELDS = ("x", "y", "scale", "opacity")
+LAYOUT_DEFAULTS = {"x": 0, "y": 0, "scale": 1.0, "opacity": 1.0}
 
 
 def _replacement_clips(
@@ -203,6 +205,21 @@ def build_inverse(doc: dict[str, Any], op: str, args: dict[str, Any]) -> dict[st
             "args": {"track": track_id, "clip_id": clip_id, **fields},
         }
 
+    if op == "set_layout":
+        track_id, clip_id = _require_clip_args(args)
+        clip = _clip(_track(doc, track_id), clip_id)
+        if clip.get("kind") != "video":
+            raise OpError("BAD_ARGS", f"clip {clip_id!r} is not a video clip")
+        fields = {
+            key: clip.get(key, LAYOUT_DEFAULTS[key]) for key in LAYOUT_FIELDS if key in args
+        }
+        if not fields:
+            raise OpError("BAD_ARGS", f"set_layout needs one of {', '.join(LAYOUT_FIELDS)}")
+        return {
+            "op": "set_layout",
+            "args": {"track": track_id, "clip_id": clip_id, **fields},
+        }
+
     if op == "replace_clips":
         track, _ = _replacement_clips(doc, args)
         return {
@@ -361,6 +378,48 @@ def apply_op(doc: dict[str, Any], op: str, args: dict[str, Any]) -> None:
             raise OpError(
                 "BAD_ARGS", f"set_transition needs one of {', '.join(TRANSITION_FIELDS)}"
             )
+        return
+
+    if op == "set_layout":
+        track_id, clip_id = _require_clip_args(args)
+        clip = _clip(_track(doc, track_id), clip_id)
+        if clip.get("kind") != "video":
+            raise OpError("BAD_ARGS", f"clip {clip_id!r} is not a video clip")
+        changed = False
+        for key in ("x", "y"):
+            if key not in args:
+                continue
+            value = args[key]
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or float(value) != int(value)
+            ):
+                raise OpError("BAD_ARGS", f"{key} is a whole number of canvas pixels")
+            clip[key] = int(value)
+            changed = True
+        if "scale" in args:
+            value = args["scale"]
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not 0 < value <= 4
+            ):
+                raise OpError("BAD_ARGS", "scale is above 0 and at most 4")
+            clip["scale"] = float(value)
+            changed = True
+        if "opacity" in args:
+            value = args["opacity"]
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not 0 <= value <= 1
+            ):
+                raise OpError("BAD_ARGS", "opacity is between 0 and 1")
+            clip["opacity"] = float(value)
+            changed = True
+        if not changed:
+            raise OpError("BAD_ARGS", f"set_layout needs one of {', '.join(LAYOUT_FIELDS)}")
         return
 
     if op == "replace_clips":

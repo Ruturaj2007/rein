@@ -80,6 +80,30 @@ def _atempo(speed: float) -> str:
     return "".join(f",atempo={factor:.6f}" for factor in factors)
 
 
+def _gap(
+    parts: list[str],
+    number: int,
+    frames: int,
+    *,
+    width: int,
+    height: int,
+    fps: int,
+    sample_rate: int,
+) -> _Portion:
+    """A stretch of black picture and silence, for gaps in the base timeline."""
+    seconds = frames_to_seconds(frames, fps)
+    vlabel, alabel = f"gv{number}", f"ga{number}"
+    parts.append(
+        f"color=c=black:s={width}x{height}:r={fps}:d={seconds:.6f},"
+        f"setsar=1,settb=AVTB,format=yuv420p[{vlabel}]"
+    )
+    parts.append(
+        f"anullsrc=r={sample_rate}:cl=stereo,atrim=duration={seconds:.6f},"
+        f"aformat=sample_rates={sample_rate}:channel_layouts=stereo[{alabel}]"
+    )
+    return _Portion(vlabel, alabel, frames)
+
+
 def _fade_video(clip: ResolvedClip, duration: float) -> str:
     """Dip this clip in and out from black, inside its own timeline span."""
     chain = ""
@@ -88,6 +112,17 @@ def _fade_video(clip: ResolvedClip, duration: float) -> str:
     if clip.fade_out > 0:
         start = max(0.0, duration - clip.fade_out)
         chain += f",fade=t=out:st={start:.3f}:d={clip.fade_out:.3f}"
+    return chain
+
+
+def _fade_overlay(clip: ResolvedClip, duration: float) -> str:
+    """Ramp an overlay's alpha, so it appears and leaves without darkening the bed."""
+    chain = ""
+    if clip.fade_in > 0:
+        chain += f",fade=t=in:st=0:d={clip.fade_in:.3f}:alpha=1"
+    if clip.fade_out > 0:
+        start = max(0.0, duration - clip.fade_out)
+        chain += f",fade=t=out:st={start:.3f}:d={clip.fade_out:.3f}:alpha=1"
     return chain
 
 
@@ -124,9 +159,15 @@ def build_command(
 ) -> list[str]:
     if timeline.video_track_id is None:
         raise RenderError("timeline has no video track")
-    video_clips = timeline.tracks[timeline.video_track_id]
-    if not video_clips:
-        raise RenderError("timeline has no video clips")
+    track_ids = timeline.video_track_ids or [timeline.video_track_id]
+    base_id = track_ids[0]
+    base_clips = timeline.tracks[base_id]
+    overlay_clips = [
+        clip for track_id in track_ids[1:] for clip in timeline.tracks[track_id]
+    ]
+    if not base_clips:
+        raise RenderError("the base video track has no clips")
+    video_clips = base_clips + overlay_clips
 
     fps = timeline.fps
     width, height = timeline.width, timeline.height
@@ -168,34 +209,30 @@ def build_command(
             parts.append(f"[{idx}:a]asplit={count}" + "".join(f"[{label}]" for label in labels))
             audio_pool[media_id] = labels
 
-    # a transition hands its two halves to the clips on either side of the
-    # cut: the incoming clip starts half a blend early, the outgoing one
-    # plays half a blend past its out point
     heads: list[int] = []
     tails: list[int] = []
-    for index, clip in enumerate(video_clips):
+    for index, clip in enumerate(base_clips):
         heads.append(clip.transition_in // 2 if index else 0)
-        following = video_clips[index + 1] if index + 1 < len(video_clips) else None
+        following = base_clips[index + 1] if index + 1 < len(base_clips) else None
         d = following.transition_in if following is not None else 0
         tails.append(d - d // 2 if d else 0)
 
     portions: list[_Portion] = []
     n = 0
     cursor = 0
-    for index, clip in enumerate(video_clips):
+    for index, clip in enumerate(base_clips):
         if clip.timeline_start > cursor:
-            gap_frames = clip.timeline_start - cursor
-            gap_s = frames_to_seconds(gap_frames, fps)
-            gv, ga = f"gv{n}", f"ga{n}"
-            parts.append(
-                f"color=c=black:s={width}x{height}:r={fps}:d={gap_s:.6f},"
-                f"setsar=1,settb=AVTB,format=yuv420p[{gv}]"
+            portions.append(
+                _gap(
+                    parts,
+                    n,
+                    clip.timeline_start - cursor,
+                    width=width,
+                    height=height,
+                    fps=fps,
+                    sample_rate=sr,
+                )
             )
-            parts.append(
-                f"anullsrc=r={sr}:cl=stereo,atrim=duration={gap_s:.6f},"
-                f"aformat=sample_rates={sr}:channel_layouts=stereo[{ga}]"
-            )
-            portions.append(_Portion(gv, ga, gap_frames))
             n += 1
 
         head, tail = heads[index], tails[index]
@@ -247,7 +284,67 @@ def build_command(
         cursor = clip.timeline_end
         n += 1
 
+    # overlays may run past the bed, and so may the music; the base chain is
+    # padded with black and silence so the composite has a full-length canvas
+    if cursor < timeline.duration:
+        portions.append(
+            _gap(
+                parts,
+                n,
+                timeline.duration - cursor,
+                width=width,
+                height=height,
+                fps=fps,
+                sample_rate=sr,
+            )
+        )
+
     _fold(portions, parts, fps)
+
+    # every later video track is laid over the bed, clip by clip: the clip is
+    # fitted to `scale` of the canvas width, faded inside its own span, given
+    # an alpha of `opacity`, then stamped at x/y for exactly its timeline span
+    composite = "vcat"
+    overlay_audio: list[str] = []
+    for index, clip in enumerate(overlay_clips):
+        in_s = frames_to_seconds(clip.source_in, fps)
+        out_s = frames_to_seconds(clip.source_out, fps)
+        dur_s = frames_to_seconds(clip.duration, fps)
+        start_s = frames_to_seconds(clip.timeline_start, fps)
+        end_s = frames_to_seconds(clip.timeline_end, fps)
+        scaled_width = max(2, int(round(width * clip.scale / 2.0)) * 2)
+        v_src = video_pool[clip.media_id].pop(0)
+        label = f"ov{index}"
+        parts.append(
+            f"[{v_src}]trim=start={in_s:.6f}:end={out_s:.6f},"
+            f"setpts=(PTS-STARTPTS)/{clip.speed:.6f},"
+            f"scale={scaled_width}:-2:flags=lanczos,setsar=1,fps={fps},settb=AVTB,"
+            f"format=rgba,colorchannelmixer=aa={clip.opacity:.3f}"
+            f"{_fade_overlay(clip, dur_s)},"
+            f"setpts=PTS-STARTPTS+{start_s:.6f}/TB[{label}]"
+        )
+        composite_out = f"vc{index}"
+        parts.append(
+            f"[{composite}][{label}]overlay=x={clip.x}:y={clip.y}:"
+            f"eof_action=pass:enable='between(t,{start_s:.6f},{end_s:.6f})'"
+            f"[{composite_out}]"
+        )
+        composite = composite_out
+
+        if timeline.probes[clip.media_id].has_audio:
+            a_src = audio_pool[clip.media_id].pop(0)
+            alabel = f"oa{index}"
+            chain = (
+                f"[{a_src}]atrim=start={in_s:.6f}:end={out_s:.6f},asetpts=PTS-STARTPTS"
+                f"{_atempo(clip.speed)},"
+                f"aresample={sr},aformat=sample_rates={sr}:channel_layouts=stereo"
+                f"{_fade_audio(clip, dur_s)}"
+            )
+            if clip.timeline_start > 0:
+                delay_ms = round(start_s * 1000)
+                chain += f",adelay=delays={delay_ms}:all=1"
+            parts.append(chain + f"[{alabel}]")
+            overlay_audio.append(alabel)
 
     music_labels: list[str] = []
     for i, clip in enumerate(audio_clips):
@@ -270,18 +367,21 @@ def build_command(
         parts.append(chain + f"[{label}]")
         music_labels.append(label)
 
-    if music_labels:
-        mix_src = "[acat]" + "".join(f"[{label}]" for label in music_labels)
+    if overlay_audio or music_labels:
+        labels = overlay_audio + music_labels
+        mix_src = "[acat]" + "".join(f"[{label}]" for label in labels)
         parts.append(
-            f"{mix_src}amix=inputs={1 + len(music_labels)}:duration=first:"
+            f"{mix_src}amix=inputs={1 + len(labels)}:duration=first:"
             f"dropout_transition=0:normalize=0,alimiter=limit=0.95[aout]"
         )
     else:
         parts.append("[acat]anull[aout]")
 
-    v_out = "vcat"
+    v_out = composite
     if proxy:
-        parts.append("[vcat]scale=-2:360:flags=fast_bilinear,format=yuv420p[vout]")
+        parts.append(
+            f"[{composite}]scale=-2:360:flags=fast_bilinear,format=yuv420p[vout]"
+        )
         v_out = "vout"
 
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y"]

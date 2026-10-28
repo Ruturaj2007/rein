@@ -209,6 +209,55 @@ def test_a_transition_without_a_head_handle_is_refused(session, project_path):
     assert read_log(project_path) == []
 
 
+def test_set_layout_moves_an_overlay_and_undoes(tmp_path):
+    for name in PROBES:
+        (tmp_path / name).write_bytes(b"\0")
+    data = make_project().model_dump(mode="json")
+    data["tracks"].insert(
+        1,
+        {
+            "id": "v2",
+            "kind": "video",
+            "clips": [
+                {
+                    "kind": "video",
+                    "id": "o1",
+                    "media": "b",
+                    "source_out": "1s",
+                    "timeline_start": "0.2s",
+                }
+            ],
+        },
+    )
+    path = tmp_path / "project.json"
+    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    session = EditSession(path, author="agent", probe_fn=fake_probe)
+
+    result = session.apply(
+        "set_layout",
+        {"track": "v2", "clip_id": "o1", "x": 32, "y": 18, "scale": 0.5, "opacity": 0.6},
+    )
+    assert result["ok"], result
+    clip = json.loads(path.read_text())["tracks"][1]["clips"][0]
+    assert (clip["x"], clip["y"], clip["scale"], clip["opacity"]) == (32, 18, 0.5, 0.6)
+    entry = result["timeline"]["tracks"][1]["clips"][0]
+    assert (entry["x"], entry["y"], entry["scale"], entry["opacity"]) == (32, 18, 0.5, 0.6)
+
+    result = session.undo()
+    assert result["ok"], result
+    clip = json.loads(path.read_text())["tracks"][1]["clips"][0]
+    assert (clip["x"], clip["y"], clip["scale"], clip["opacity"]) == (0, 0, 1.0, 1.0)
+
+
+def test_set_layout_on_the_bed_is_refused(session, project_path):
+    before = project_path.read_text()
+    result = session.apply("set_layout", {"track": "v1", "clip_id": "c1", "x": 40})
+    assert not result["ok"]
+    assert result["error"]["code"] == "LAYOUT_ON_BASE"
+    assert project_path.read_text() == before
+    assert read_log(project_path) == []
+
+
 def test_set_duck_and_undo(session, project_path):
     result = session.apply(
         "set_duck", {"track": "a1", "clip_id": "m1", "duck_db": -12, "duck_pad": 0.4}

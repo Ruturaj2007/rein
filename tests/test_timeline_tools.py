@@ -409,3 +409,93 @@ def test_schemas_cover_handlers(toolbox):
     assert names == set(toolbox.handlers())
     assert {tool["function"]["name"] for tool in openai_tools()} == names | {"finish"}
     assert all(tool["type"] == "function" for tool in openai_tools())
+
+
+@pytest.fixture
+def overlay_path(tmp_path):
+    for name in PROBES:
+        (tmp_path / name).write_bytes(b"\0")
+    data = make_project().model_dump(mode="json")
+    data["tracks"].insert(1, {"id": "v2", "kind": "video", "clips": []})
+    path = tmp_path / "project.json"
+    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    return path
+
+
+@pytest.fixture
+def overlay_toolbox(overlay_path):
+    return ToolBox(
+        overlay_path,
+        EditSession(overlay_path, author="agent", probe_fn=fake_probe),
+        probe_fn=fake_probe,
+    )
+
+
+def _overlay_clip(toolbox, **layout) -> dict:
+    result = toolbox.call(
+        "add_clip",
+        {
+            "track": "v2",
+            "media": "b",
+            "source_out": "0.5s",
+            "timeline_start": "0.2s",
+            **layout,
+        },
+    )
+    assert result["ok"], result
+    return result
+
+
+def test_add_clip_places_an_overlay_with_layout(overlay_toolbox, overlay_path):
+    result = _overlay_clip(
+        overlay_toolbox, x=40, y=16, scale=0.5, opacity=0.75
+    )
+    clip = read(overlay_path)["tracks"][1]["clips"][0]
+    assert (clip["x"], clip["y"]) == (40, 16)
+    assert (clip["scale"], clip["opacity"]) == (0.5, 0.75)
+    entry = result["timeline"]["tracks"][1]["clips"][0]
+    assert (entry["x"], entry["y"], entry["scale"], entry["opacity"]) == (40, 16, 0.5, 0.75)
+
+
+def test_add_clip_ignores_layout_for_audio(toolbox, project_path):
+    result = toolbox.call(
+        "add_clip",
+        {"track": "a1", "media": "m", "source_out": "1s", "timeline_start": "1s", "x": 10},
+    )
+    assert result["ok"], result
+    audio = read(project_path)["tracks"][1]["clips"][1]
+    assert "x" not in audio
+
+
+def test_set_layout_moves_and_fades_an_overlay(overlay_toolbox, overlay_path):
+    _overlay_clip(overlay_toolbox)
+    result = overlay_toolbox.call(
+        "set_layout",
+        {"track": "v2", "clip_id": "c2", "x": 24, "y": 8, "scale": 0.25, "opacity": 0.5},
+    )
+    assert result["ok"], result
+    clip = read(overlay_path)["tracks"][1]["clips"][0]
+    assert (clip["x"], clip["y"], clip["scale"], clip["opacity"]) == (24, 8, 0.25, 0.5)
+
+
+def test_set_layout_arguments(overlay_toolbox, overlay_path):
+    _overlay_clip(overlay_toolbox)
+
+    result = overlay_toolbox.call("set_layout", {"track": "v2", "clip_id": "c2"})
+    assert not result["ok"]
+    assert result["error"]["code"] == "BAD_ARGS"
+
+    result = overlay_toolbox.call(
+        "set_layout", {"track": "v1", "clip_id": "c1", "x": 10}
+    )
+    assert not result["ok"]
+    assert result["error"]["code"] == "LAYOUT_ON_BASE"
+
+    for bad in ({"scale": 0}, {"scale": 5}, {"opacity": 2}, {"x": 1.5}):
+        result = overlay_toolbox.call(
+            "set_layout", {"track": "v2", "clip_id": "c2", **bad}
+        )
+        assert not result["ok"], bad
+        assert result["error"]["code"] == "BAD_ARGS", bad
+    clip = read(overlay_path)["tracks"][1]["clips"][0]
+    assert clip.get("x", 0) == 0 and clip.get("scale", 1.0) == 1.0

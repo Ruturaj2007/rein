@@ -45,6 +45,12 @@ class VideoClip(BaseModel):
     # of the previous clip and the first half of this one are blended
     transition_in: float = Field(default=0.0, ge=0.0)
     transition_kind: Literal["dissolve", "wipe"] = "dissolve"
+    # layout, on overlay video tracks: top-left corner in canvas pixels and
+    # a width scale; opacity blends the picture over the layers beneath
+    x: int = 0
+    y: int = 0
+    scale: float = Field(default=1.0, gt=0.0, le=4.0)
+    opacity: float = Field(default=1.0, ge=0.0, le=1.0)
 
     @field_validator("id")
     @classmethod

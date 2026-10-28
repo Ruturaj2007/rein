@@ -111,10 +111,8 @@ def validate(
             err("MEDIA_KIND", f"media[{media.id}]", "declared as audio but has no audio stream")
         probes[media.id] = info
 
-    video_track_count = 0
+    video_tracks = [track for track in project.tracks if track.kind == "video"]
     for track in project.tracks:
-        if track.kind == "video":
-            video_track_count += 1
         if not track.clips:
             warn("EMPTY_TRACK", f"tracks[{track.id}]", "track has no clips")
         for clip in track.clips:
@@ -149,11 +147,12 @@ def validate(
                         "keep music under 0 dB",
                     )
 
-    if video_track_count != 1:
+    if video_tracks and not video_tracks[0].clips:
         err(
-            "UNSUPPORTED_LAYOUT",
-            "tracks",
-            f"v1 needs exactly one video track, found {video_track_count}",
+            "BASE_TRACK_EMPTY",
+            f"tracks[{video_tracks[0].id}]",
+            "the first video track is the base layer and needs at least one clip",
+            "put the bed picture on the first video track; later tracks are overlays",
         )
     if len([t for t in project.tracks if t.kind == "audio"]) > 1:
         err("UNSUPPORTED_LAYOUT", "tracks", "v1 supports at most one audio (music) track")
@@ -184,6 +183,36 @@ def validate(
                     f"{earlier.clip_id!r} ends at {format_time(earlier.timeline_end, resolved.fps)} "
                     f"(overlap {format_time(overlap, resolved.fps)})",
                     f"set timeline_start to {format_time(earlier.timeline_end, resolved.fps)} or later",
+                )
+
+    base_id = resolved.video_track_id
+    for track_id, clips in resolved.tracks.items():
+        is_base = track_id == base_id
+        for clip in clips:
+            if clip.kind != "video":
+                continue
+            path = f"tracks[{track_id}].clips[{clip.clip_id}]"
+            laid_out = (
+                clip.x != 0
+                or clip.y != 0
+                or clip.scale != 1.0
+                or clip.opacity != 1.0
+            )
+            if is_base and laid_out:
+                err(
+                    "LAYOUT_ON_BASE",
+                    path,
+                    "the first video track is the full-frame bed, so x/y/scale/opacity "
+                    "have nothing to composite over",
+                    "move this clip to a later video track to place it over the picture",
+                )
+            if not is_base and clip.transition_in > 0:
+                err(
+                    "TRANSITION_ON_OVERLAY",
+                    path,
+                    "overlay clips are composited one by one, so they cannot blend "
+                    "with the clip before them",
+                    "set transition_in to 0; transitions join clips on the base track",
                 )
 
     video_id = resolved.video_track_id

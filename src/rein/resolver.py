@@ -52,6 +52,10 @@ class ResolvedClip:
     duck_pad: float = 0.0
     transition_in: int = 0
     transition_kind: str = "dissolve"
+    x: int = 0
+    y: int = 0
+    scale: float = 1.0
+    opacity: float = 1.0
 
     @property
     def timeline_end(self) -> int:
@@ -68,6 +72,7 @@ class ResolvedTimeline:
     markers: dict[str, int]
     duration: int
     video_track_id: str | None = None
+    video_track_ids: list[str] = field(default_factory=list)
     audio_track_ids: list[str] = field(default_factory=list)
     probes: dict[str, MediaProbe] = field(default_factory=dict)
 
@@ -337,6 +342,10 @@ def resolve(
                         transition_kind=str(
                             getattr(clip, "transition_kind", "dissolve")
                         ),
+                        x=int(getattr(clip, "x", 0)),
+                        y=int(getattr(clip, "y", 0)),
+                        scale=float(getattr(clip, "scale", 1.0)),
+                        opacity=float(getattr(clip, "opacity", 1.0)),
                     )
                 )
                 clip_ranges[clip.id] = (start, start + duration)
@@ -370,6 +379,7 @@ def resolve(
         markers=markers,
         duration=total_duration,
         video_track_id=video_track_ids[0] if video_track_ids else None,
+        video_track_ids=video_track_ids,
         audio_track_ids=audio_track_ids,
         probes=probes,
     )

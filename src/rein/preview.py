@@ -777,6 +777,10 @@ PAGE = """<!doctype html>
     border-color: rgba(255, 255, 255, .05);
     color: var(--text-dim);
   }
+  .clip.overlay {
+    background: rgba(203, 213, 225, .05);
+    border-color: rgba(203, 213, 225, .13);
+  }
   .clip:hover { background: rgba(255, 255, 255, .11); border-color: rgba(255, 255, 255, .14); }
   .clip.sel {
     border-color: rgba(169, 194, 173, .45);
@@ -1301,7 +1305,9 @@ function renderTimeline(s) {
     ruler.append(tick);
   });
 
+  const baseVideo = s.timeline.tracks.find((entry) => entry.kind === "video");
   for (const track of s.timeline.tracks) {
+    const overlay = track.kind === "video" && baseVideo && track.id !== baseVideo.id;
     const row = el("div", "track-row");
     row.append(el("div", "track-label", track.id));
     const lane = el("div", "lane");
@@ -1309,10 +1315,13 @@ function renderTimeline(s) {
       const left = duration ? (clip.start / duration) * 100 : 0;
       const width = duration ? ((clip.end - clip.start) / duration) * 100 : 0;
       const chosen = selected && selected.track === track.id && selected.clip === clip.id;
-      const block = el("div", "clip" + (track.kind === "audio" ? " audio" : "") + (chosen ? " sel" : ""), clip.id);
+      const block = el("div", "clip" + (track.kind === "audio" ? " audio" : "") + (overlay ? " overlay" : "") + (chosen ? " sel" : ""), clip.id);
       block.style.left = left + "%";
       block.style.width = width + "%";
       block.title = clip.id + "  \u00b7  " + fmt(clip.start) + "\u2013" + fmt(clip.end) + "  \u00b7  media " + clip.media + ((clip.speed || 1) === 1 ? "" : "  \u00b7  " + Number(clip.speed).toFixed(2) + "x");
+      if (overlay) {
+        block.title += "  \u00b7  at " + Math.round(clip.x || 0) + "," + Math.round(clip.y || 0) + "  \u00b7  " + Math.round((clip.scale ?? 1) * 100) + "%  \u00b7  " + Math.round((clip.opacity ?? 1) * 100) + "% opaque";
+      }
       if (Number(clip.transition_in || 0) > 0) {
         block.title += "  \u00b7  " + (clip.transition_kind || "dissolve") + " " + Number(clip.transition_in).toFixed(2) + "s in";
       }
@@ -1746,6 +1755,8 @@ function renderInspector() {
     block.hidden = true;
     return;
   }
+  const baseVideo = latest.timeline.tracks.find((entry) => entry.kind === "video");
+  const isOverlay = track.kind === "video" && baseVideo && track.id !== baseVideo.id;
   block.hidden = false;
   document.getElementById("inspName").textContent = clip.id;
   document.getElementById("inspTrack").textContent = track.id;
@@ -1814,16 +1825,35 @@ function renderInspector() {
   addField(fields, "Fade in", clip.fade_in ?? 0, step, (value) => fade("fade_in", value));
   addField(fields, "Fade out", clip.fade_out ?? 0, step, (value) => fade("fade_out", value));
   if (track.kind === "video") {
-    const transition = (key, value) => edit({
-      op: "set_transition",
-      args: {track: track.id, clip_id: clip.id, [key]: value},
-    });
-    addField(fields, "Transition", clip.transition_in ?? 0, step, (value) =>
-      transition("transition_in", Math.max(0, value))
-    );
-    addChoice(fields, "Blend", clip.transition_kind || "dissolve", ["dissolve", "wipe"], (value) =>
-      transition("transition_kind", value)
-    );
+    if (isOverlay) {
+      const layout = (key, value) => edit({
+        op: "set_layout",
+        args: {track: track.id, clip_id: clip.id, [key]: value},
+      });
+      addField(fields, "X", clip.x ?? 0, 1, (value) =>
+        layout("x", Math.round(value))
+      , 0);
+      addField(fields, "Y", clip.y ?? 0, 1, (value) =>
+        layout("y", Math.round(value))
+      , 0);
+      addField(fields, "Scale", clip.scale ?? 1, .05, (value) =>
+        layout("scale", Math.max(.01, Math.min(4, value)))
+      , 2);
+      addField(fields, "Opacity", clip.opacity ?? 1, .05, (value) =>
+        layout("opacity", Math.max(0, Math.min(1, value)))
+      , 2);
+    } else {
+      const transition = (key, value) => edit({
+        op: "set_transition",
+        args: {track: track.id, clip_id: clip.id, [key]: value},
+      });
+      addField(fields, "Transition", clip.transition_in ?? 0, step, (value) =>
+        transition("transition_in", Math.max(0, value))
+      );
+      addChoice(fields, "Blend", clip.transition_kind || "dissolve", ["dissolve", "wipe"], (value) =>
+        transition("transition_kind", value)
+      );
+    }
   }
 }
 

@@ -521,6 +521,48 @@ def cmd_transition(args) -> int:
     return 0
 
 
+def cmd_place(args) -> int:
+    path = Path(args.project)
+    session = EditSession(path, author="human")
+    toolbox = ToolBox(path, session, probe_fn=session.probe_fn)
+    call: dict = {"track": args.track, "clip_id": args.clip}
+    for key in ("x", "y", "scale", "opacity"):
+        value = getattr(args, key)
+        if value is not None:
+            call[key] = value
+    result = toolbox.call("set_layout", call)
+    if not result.get("ok"):
+        error = result.get("error") or {}
+        print(
+            f"place failed: {error.get('code', 'ERROR')}: {error.get('message', '')}",
+            file=sys.stderr,
+        )
+        if error.get("hint"):
+            print(f"  hint: {error['hint']}", file=sys.stderr)
+        return 1
+    timeline = result["timeline"]
+    clip = next(
+        (
+            item
+            for track in timeline["tracks"]
+            if track["id"] == args.track
+            for item in track["clips"]
+            if item["id"] == args.clip
+        ),
+        None,
+    )
+    if clip is None:
+        print(f"{args.clip}: placed", file=sys.stderr)
+        return 0
+    print(
+        f"{args.clip}: at {clip.get('x', 0)},{clip.get('y', 0)}  \u00b7  "
+        f"{clip.get('scale', 1.0) * 100:.0f}% wide  \u00b7  "
+        f"{clip.get('opacity', 1.0) * 100:.0f}% opaque"
+    )
+    print(f"canvas: {timeline.get('width', '?')}x{timeline.get('height', '?')}")
+    return 0
+
+
 def _run(cmd: list[str]) -> None:
     result = subprocess.run(cmd, capture_output=True, text=True)
     if result.returncode != 0:
@@ -670,6 +712,16 @@ def main(argv: list[str] | None = None) -> int:
         help="dissolve fades the pictures; wipe sweeps left (default: dissolve)",
     )
     p.set_defaults(func=cmd_transition)
+
+    p = sub.add_parser("place", help="place, resize or fade a clip on an overlay track")
+    p.add_argument("project")
+    p.add_argument("--track", required=True, help="overlay video track id, e.g. v2")
+    p.add_argument("--clip", required=True, help="clip on that track")
+    p.add_argument("--x", type=int, help="pixels from the canvas left edge")
+    p.add_argument("--y", type=int, help="pixels from the canvas top edge")
+    p.add_argument("--scale", type=float, help="width as a fraction of the canvas, e.g. 0.3")
+    p.add_argument("--opacity", type=float, help="0 invisible, 1 solid")
+    p.set_defaults(func=cmd_place)
 
     p = sub.add_parser("render", help="render a project to mp4")
     p.add_argument("project")

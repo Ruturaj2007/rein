@@ -211,6 +211,45 @@ def test_a_transition_stays_on_the_head_that_was_cut(tmp_path):
     assert clips[2].get("transition_in", 0) == 0
 
 
+def test_layout_survives_every_sub_clip_of_an_overlay(tmp_path):
+    for name in PROBES:
+        (tmp_path / name).write_bytes(b"\0")
+    data = project_dict(
+        [
+            {
+                "kind": "video", "id": "c1", "media": "a",
+                "source_in": "0s", "source_out": "4s", "timeline_start": "0s",
+            }
+        ]
+    )
+    data["tracks"].insert(
+        1,
+        {
+            "id": "v2",
+            "kind": "video",
+            "clips": [
+                {
+                    "kind": "video", "id": "o1", "media": "a",
+                    "source_in": "0s", "source_out": "4s", "timeline_start": "0s",
+                    "x": 20, "y": 10, "scale": 0.4, "opacity": 0.7,
+                }
+            ],
+        },
+    )
+    path = tmp_path / "project.json"
+    path.write_text(json.dumps(data, indent=2))
+    seed_index(tmp_path, [(300, 900)])
+
+    result = box_for(path).cut_silences("v2", "o1", min_gap=0.1, pad=0.1)
+    assert result["ok"], result
+    pieces = clips_of(path, "v2")
+    assert [piece["id"] for piece in pieces] == ["o1", "o1s1"]
+    for piece in pieces:
+        assert (piece["x"], piece["y"], piece["scale"], piece["opacity"]) == (
+            20, 10, 0.4, 0.7,
+        )
+
+
 def test_cut_silences_tightens_a_whole_track_and_leaves_music_alone(env):
     data = json.loads(env.read_text())
     data["tracks"][0]["clips"].append(
@@ -546,3 +585,43 @@ def test_tighten_command_refuses_a_clip_with_what_both(cli, env, capsys):
 def test_tighten_command_names_the_fillers_it_looked_for(cli, env, capsys):
     assert cli.main(["tighten", str(env), "--track", "v1", "--what", "fillers"]) == 0
     assert "no filler word is flagged" in capsys.readouterr().out
+
+
+def test_place_command_reports_position_and_canvas(cli, env, capsys):
+    data = json.loads(env.read_text())
+    data["tracks"].insert(
+        1,
+        {
+            "id": "v2",
+            "kind": "video",
+            "clips": [
+                {
+                    "kind": "video", "id": "o1", "media": "a",
+                    "source_out": "0.5s", "timeline_start": "0s",
+                }
+            ],
+        },
+    )
+    env.write_text(json.dumps(data))
+
+    assert (
+        cli.main(
+            [
+                "place", str(env), "--track", "v2", "--clip", "o1",
+                "--x", "24", "--y", "8", "--scale", "0.25", "--opacity", "0.5",
+            ]
+        )
+        == 0
+    )
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == "o1: at 24,8  \u00b7  25% wide  \u00b7  50% opaque"
+    assert out[1] == "canvas: 160x90"
+    overlay = clips_of(env, "v2")[0]
+    assert (overlay["x"], overlay["y"], overlay["scale"], overlay["opacity"]) == (
+        24, 8, 0.25, 0.5,
+    )
+
+
+def test_place_command_refuses_the_bed(cli, env, capsys):
+    assert cli.main(["place", str(env), "--track", "v1", "--clip", "c1", "--x", "10"]) == 1
+    assert "LAYOUT_ON_BASE" in capsys.readouterr().err

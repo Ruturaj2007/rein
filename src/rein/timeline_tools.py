@@ -79,6 +79,16 @@ def _float_or_none(value: Any) -> float | None:
         raise ToolError("BAD_ARGS", f"expected a number, got {value!r}") from None
 
 
+def _whole(value: Any, name: str) -> int:
+    """Canvas pixels are whole numbers; refuse to silently truncate a fraction."""
+    number = _float_or_none(value)
+    if number is None or number != int(number):
+        raise ToolError(
+            "BAD_ARGS", f"{name} must be a whole number of pixels, got {value!r}"
+        )
+    return int(number)
+
+
 class ToolBox:
     def __init__(
         self,
@@ -236,6 +246,10 @@ class ToolBox:
         speed: Any = None,
         duck_db: Any = None,
         duck_pad: Any = None,
+        x: Any = None,
+        y: Any = None,
+        scale: Any = None,
+        opacity: Any = None,
     ) -> dict[str, Any]:
         project = load_project(self.project_path)
         entry = next((item for item in project.media if item.id == media), None)
@@ -261,6 +275,13 @@ class ToolBox:
             clip["gain_db"] = _float_or_none(gain_db)
         if entry.kind == "audio":
             for key, value in (("duck_db", duck_db), ("duck_pad", duck_pad)):
+                if value is not None:
+                    clip[key] = _float_or_none(value)
+        if entry.kind == "video":
+            for key, value in (("x", x), ("y", y)):
+                if value is not None:
+                    clip[key] = _whole(value, key)
+            for key, value in (("scale", scale), ("opacity", opacity)):
                 if value is not None:
                     clip[key] = _float_or_none(value)
         return self._edit("add_clip", {"track": track, "clip": clip})
@@ -360,6 +381,27 @@ class ToolBox:
                 "BAD_ARGS", "set_transition needs transition_in or transition_kind"
             )
         return self._edit("set_transition", args)
+
+    def set_layout(
+        self,
+        track: str,
+        clip_id: str,
+        x: Any = None,
+        y: Any = None,
+        scale: Any = None,
+        opacity: Any = None,
+    ) -> dict[str, Any]:
+        """Place an overlay clip on the canvas; x/y are pixels, scale is a width."""
+        args: dict[str, Any] = {"track": track, "clip_id": clip_id}
+        for key, value in (("x", x), ("y", y)):
+            if value is not None:
+                args[key] = _whole(value, key)
+        for key, value in (("scale", scale), ("opacity", opacity)):
+            if value is not None:
+                args[key] = _float_or_none(value)
+        if len(args) == 2:
+            raise ToolError("BAD_ARGS", "set_layout needs x, y, scale or opacity")
+        return self._edit("set_layout", args)
 
     def set_duck(
         self,
@@ -670,6 +712,7 @@ class ToolBox:
             "set_audio": self.set_audio,
             "set_fade": self.set_fade,
             "set_transition": self.set_transition,
+            "set_layout": self.set_layout,
             "set_duck": self.set_duck,
             "cut_silences": self.cut_silences,
             "cut_fillers": self.cut_fillers,
@@ -870,6 +913,26 @@ def tool_schemas(include_edits: bool = True) -> list[dict[str, Any]]:
                         "maximum": 2,
                         "description": "audio clips only: seconds of padding around speech",
                     },
+                    "x": {
+                        "type": "integer",
+                        "description": "overlay video only: pixels from the canvas left edge",
+                    },
+                    "y": {
+                        "type": "integer",
+                        "description": "overlay video only: pixels from the canvas top edge",
+                    },
+                    "scale": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 4,
+                        "description": "overlay video only: width as a fraction of the canvas",
+                    },
+                    "opacity": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1,
+                        "description": "overlay video only: 0 invisible, 1 solid",
+                    },
                 },
                 ["track", "media"],
             ),
@@ -990,6 +1053,35 @@ def tool_schemas(include_edits: bool = True) -> list[dict[str, Any]]:
                         "type": "string",
                         "enum": ["dissolve", "wipe"],
                         "description": "dissolve fades the two pictures, wipe sweeps left",
+                    },
+                },
+                ["track", "clip_id"],
+            ),
+        },
+        {
+            "name": "set_layout",
+            "description": "Place, resize or fade a clip on an overlay video track: x/y are "
+            "canvas pixels from the top-left, scale is the clip's width as a fraction of the "
+            "canvas (1 = full width), opacity blends it over the layers beneath. The first "
+            "video track is the full-frame bed and has no layout. Overlay clips are drawn in "
+            "track order, after the base, only during their own timeline span.",
+            "parameters": _object(
+                {
+                    "track": _string("overlay video track id"),
+                    "clip_id": _string("clip id"),
+                    "x": {"type": "integer", "description": "pixels from the left edge"},
+                    "y": {"type": "integer", "description": "pixels from the top edge"},
+                    "scale": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 4,
+                        "description": "width as a fraction of the canvas",
+                    },
+                    "opacity": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1,
+                        "description": "1 solid, 0 invisible",
                     },
                 },
                 ["track", "clip_id"],

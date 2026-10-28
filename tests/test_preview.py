@@ -355,6 +355,60 @@ def test_edit_endpoint_sets_a_transition_on_a_cut(server, project_path):
     ]
 
 
+def test_edit_endpoint_places_an_overlay(server, project_path):
+    wait_for(server, lambda s: s["preview"]["status"] == "ready")
+    data = json.loads(project_path.read_text())
+    data["tracks"].insert(1, {"id": "v2", "kind": "video", "clips": []})
+    project_path.write_text(json.dumps(data, indent=2))
+    wait_for(
+        server,
+        lambda s: any(track["id"] == "v2" for track in s["timeline"]["tracks"]),
+    )
+
+    for payload in (
+        {
+            "op": "add_clip",
+            "args": {
+                "track": "v2",
+                "clip": {
+                    "kind": "video",
+                    "id": "o1",
+                    "media": "a",
+                    "source_out": "0.5s",
+                    "timeline_start": "0.2s",
+                    "x": 40,
+                    "y": 20,
+                    "scale": 0.5,
+                    "opacity": 0.8,
+                },
+            },
+        },
+        {
+            "op": "set_layout",
+            "args": {"track": "v2", "clip_id": "o1", "x": 24, "opacity": 0.5},
+        },
+    ):
+        status, result = post(server, "/api/edit", payload)
+        assert status == 200 and result["ok"], result
+
+    data = json.loads(project_path.read_text())
+    overlay = next(track for track in data["tracks"] if track["id"] == "v2")["clips"][0]
+    assert (overlay["x"], overlay["y"], overlay["scale"], overlay["opacity"]) == (
+        24, 20, 0.5, 0.5,
+    )
+    view = [
+        clip
+        for track in result["timeline"]["tracks"]
+        if track["id"] == "v2"
+        for clip in track["clips"]
+    ][0]
+    assert (view["x"], view["y"], view["scale"], view["opacity"]) == (24, 20, 0.5, 0.5)
+    assert [record["op"] for record in read_log(project_path)] == [
+        "add_clip",
+        "set_layout",
+    ]
+
+
 def test_edit_endpoint_refuses_invalid_edit(server, project_path):
     wait_for(server, lambda s: s["preview"]["status"] == "ready")
     before = project_path.read_text()
