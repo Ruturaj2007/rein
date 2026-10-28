@@ -1,10 +1,15 @@
 [project]
 name = "rein"
-version = "0.1.0"
-description = "A harness for LLM video editing: deterministic timeline, validator, and FFmpeg renderer."
+version = "0.2.0"
+description = "A harness for LLM video editing: deterministic timeline, media index, validator, and FFmpeg renderer."
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = ["pydantic>=2.9"]
+dependencies = [
+  "pydantic>=2.9",
+  "faster-whisper>=1.1",
+  "numpy>=1.26",
+  "pillow>=10",
+]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]

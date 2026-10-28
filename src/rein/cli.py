@@ -1,14 +1,18 @@
 from __future__ import annotations
 
 import argparse
+import json
 import subprocess
 import sys
 from pathlib import Path
 
 from . import __version__
+from .indexer import IndexBuildError, index_project
+from .media import MediaError
 from .project import ProjectFileError, load_project
 from .render import RenderError, render
 from .timecode import format_time
+from .tools import ToolError, get_overview
 from .validator import Report, validate
 
 DEMO_PROJECT = """{
@@ -116,6 +120,40 @@ def cmd_render(args) -> int:
     return 0
 
 
+def cmd_index(args) -> int:
+    try:
+        summary = index_project(
+            args.project,
+            force=args.force,
+            captions=not args.no_captions,
+            progress=lambda message: print(message, flush=True),
+        )
+    except (IndexBuildError, MediaError) as exc:
+        print(f"index failed: {exc}", file=sys.stderr)
+        return 1
+    for entry in summary["indexed"]:
+        print(
+            f"indexed {entry['id']}: {entry['duration_s']}s  "
+            f"{entry['words']} words  {entry['shots']} shots  "
+            f"{entry['silences']} silences  {entry['chapters']} chapters  "
+            f"{entry['frames']} frames"
+        )
+    if summary["skipped"]:
+        print(f"cached: {', '.join(summary['skipped'])}")
+    print(f"index: {summary['db']}  ({summary['elapsed_s']}s)")
+    return 0
+
+
+def cmd_digest(args) -> int:
+    try:
+        digest = get_overview(args.project)
+    except ToolError as exc:
+        print(f"digest failed: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(digest, indent=2, ensure_ascii=False))
+    return 0
+
+
 def _run(cmd: list[str]) -> None:
     result = subprocess.run(cmd, capture_output=True, text=True)
     if result.returncode != 0:
@@ -190,6 +228,20 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("inspect", help="print the resolved timeline")
     p.add_argument("project")
     p.set_defaults(func=cmd_inspect)
+
+    p = sub.add_parser("index", help="build the media index (transcript, shots, silences, frames)")
+    p.add_argument("project")
+    p.add_argument("--force", action="store_true", help="re-index media even when unchanged")
+    p.add_argument(
+        "--no-captions",
+        action="store_true",
+        help="skip shot captions (captions are not implemented in v0.2)",
+    )
+    p.set_defaults(func=cmd_index)
+
+    p = sub.add_parser("digest", help="print the overview digest")
+    p.add_argument("project")
+    p.set_defaults(func=cmd_digest)
 
     p = sub.add_parser("render", help="render a project to mp4")
     p.add_argument("project")

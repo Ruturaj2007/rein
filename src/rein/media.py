@@ -15,6 +15,9 @@ class MediaProbe:
     duration: float
     has_video: bool
     has_audio: bool
+    width: int | None = None
+    height: int | None = None
+    fps: float | None = None
 
 
 def probe(path: Path) -> MediaProbe:
@@ -46,8 +49,21 @@ def probe(path: Path) -> MediaProbe:
     if duration <= 0:
         raise MediaError(f"could not determine duration of {path.name}")
 
+    video = next((s for s in streams if s.get("codec_type") == "video"), None)
+    width = int(video["width"]) if video and video.get("width") else None
+    height = int(video["height"]) if video and video.get("height") else None
+    fps = None
+    rate = (video or {}).get("avg_frame_rate") or (video or {}).get("r_frame_rate")
+    if rate and "/" in rate:
+        numerator, denominator = rate.split("/", 1)
+        if float(denominator):
+            fps = round(float(numerator) / float(denominator), 6)
+
     return MediaProbe(
         duration=duration,
-        has_video=any(s.get("codec_type") == "video" for s in streams),
+        has_video=video is not None,
         has_audio=any(s.get("codec_type") == "audio" for s in streams),
+        width=width,
+        height=height,
+        fps=fps,
     )

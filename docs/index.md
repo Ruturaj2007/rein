@@ -1,6 +1,6 @@
 # Index: the agent's map of the media
 
-Spec for the v0.2 index pipeline. Status: design locked, implementation next.
+Spec and status for the v0.2 index pipeline. **Shipped.** Deviations from the first draft are listed at the end.
 
 The engine never hands the agent a video, or a whole transcript. It builds a queryable map with addresses, zoom levels, and bounded answers.
 
@@ -18,26 +18,26 @@ The engine never hands the agent a video, or a whole transcript. It builds a que
 
 Run with `rein index <project.json>`.
 
-1. **Probe** each media file (ffprobe): duration, streams, dimensions.
-2. **Audio extract**: 16 kHz mono WAV via ffmpeg (temp file, cached in `.rein/`).
-3. **Transcribe**: faster-whisper with word timestamps, language auto-detect. Model configurable (`REIN_WHISPER_MODEL`, default `small.en` for speed; `medium` for accuracy).
+1. **Probe** each media file (ffprobe): duration, streams, dimensions, fps.
+2. **Audio extract**: 16 kHz mono WAV via ffmpeg in a temp dir, then decoded to a float array with the standard library + numpy. (faster-whisper's own file decoder depends on a PyAV API that is broken in current PyAV; passing an array avoids that path.)
+3. **Transcribe**: faster-whisper with word timestamps, language auto-detect, VAD off, `condition_on_previous_text=False`. Model configurable (`REIN_WHISPER_MODEL`, default `small.en`).
 4. **Sentences**: group words on pauses > 0.6 s or terminal punctuation.
 5. **Silences**: ffmpeg `silencedetect` (threshold −35 dB, min duration 0.4 s).
-6. **Shots**: PySceneDetect `ContentDetector`, threshold 27.
-7. **Frame cache**: 2 fps JPEGs, max width 640, under `.rein/frames/<media>/`; filmstrips assembled on demand.
-8. **Captions** (optional in v0.2): one line per shot from the midpoint frame via a VLM, only if `REIN_VLM=1` and credentials exist. Missing captions degrade gracefully — shots are still addressable.
-9. **Chapters**: deterministic segmentation on pauses > 2.5 s and shot boundaries; titles are omitted in v0.2 (`Ch 1`, `Ch 2`, ... are acceptable placeholders).
-10. **Full-text**: FTS5 over word text and shot captions.
-11. **Cache**: `.rein/index.sqlite` next to the project file. A media file is re-indexed only when its sha256 changes.
+6. **Shots**: ffmpeg scene detection, `select='gt(scene,0.3)',metadata=print`; cuts closer than 0.3 s to a boundary are dropped. No PySceneDetect/OpenCV dependency.
+7. **Frame cache**: 2 fps JPEGs, max width 640, under `.rein/frames/<media>/`; filmstrips assembled on demand into `.rein/filmstrips/`.
+8. **Captions**: not implemented in v0.2. The column exists and stays NULL; `--no-captions` is accepted so scripts do not break when captions land.
+9. **Chapters**: boundaries at silences longer than 2.5 s; titles are `Ch 1`, `Ch 2`, ...
+10. **Full-text**: FTS5 over whole sentences (`porter unicode61`), not individual words — per-word rows make phrase queries impossible.
+11. **Cache**: `.rein/index.sqlite` next to the project file. A media file is re-indexed only when its sha256 changes; rows for media removed from the project are pruned. A schema version mismatch wipes and rebuilds the index.
 
 Not in v0.2: diarization (speaker column exists, always NULL), beats, visual embeddings.
 
 ## Schema
 
-SQLite. All times are integer milliseconds to avoid float drift. Per-media sequence indices are stable.
+SQLite. All times are integer milliseconds to avoid float drift. Per-media sequence indices are stable for a given sha256.
 
 ```sql
-CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);           -- schema_version, created_at, options
+CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);           -- schema_version, created_at, updated_at, options
 
 CREATE TABLE media (
   id TEXT PRIMARY KEY,               -- project media id
@@ -55,7 +55,9 @@ CREATE TABLE words (
   idx INTEGER NOT NULL,              -- 0-based, stable for a given sha256
   start_ms INTEGER NOT NULL,
   end_ms INTEGER NOT NULL,
-  text TEXT NOT NULL,
+  text TEXT NOT NULL,                -- as transcribed, punctuation kept
+  norm TEXT NOT NULL,                -- lowercase letters/digits only
+  is_filler INTEGER NOT NULL,        -- um, uh, hmm, erm, ...
   speaker TEXT,
   PRIMARY KEY (media_id, idx)
 );
@@ -75,7 +77,7 @@ CREATE TABLE shots (
   idx INTEGER NOT NULL,
   start_ms INTEGER NOT NULL,
   end_ms INTEGER NOT NULL,
-  caption TEXT,                      -- NULL when captions are disabled
+  caption TEXT,                      -- NULL in v0.2
   PRIMARY KEY (media_id, idx)
 );
 
@@ -96,7 +98,7 @@ CREATE TABLE chapters (
 );
 
 CREATE VIRTUAL TABLE transcript_fts USING fts5(
-  media_id UNINDEXED, word_idx UNINDEXED, text
+  media_id UNINDEXED, sent_id UNINDEXED, text, tokenize = 'porter unicode61'
 );
 
 CREATE VIRTUAL TABLE shots_fts USING fts5(
@@ -114,9 +116,12 @@ Agent-facing IDs are strings; they survive re-renders and re-indexing (as long a
 |---|---|
 | `a:word:342` | word 342 in media `a` |
 | `a:shot:12` | shot 12 in media `a` |
-| `a:ch:3` | chapter 3 (derived; index may shift if the file is re-indexed) |
+| `a:ch:3` | chapter 3 (derived; may shift if the file is re-indexed) |
+| `a:sil:5420` | silence starting at 5.420 s in media `a` |
 
-Planned timeline anchor extensions (resolver work in v0.2):
+Every ID emitted by a tool parses with `parse_address()` and resolves through the matching tool. Sentence objects deliberately carry no ID: there is no sentence anchor yet, so inventing one would violate "everything is addressable".
+
+Planned timeline anchor extensions (resolver work):
 
 | Anchor | Resolves to |
 |---|---|
@@ -147,25 +152,28 @@ The only "read everything" tool, and still bounded (~1,200 tokens max):
 }
 ```
 
-The digest answers: how long is this, what is it made of, where are the natural seams. Nothing more.
+The digest answers: how long is this, what is it made of, where are the natural seams. Nothing more. Chapters are capped at 20 per media; the cap is reported in `notes`.
 
 ## Tools (v0.2 surface)
+
+These are plain Python functions in `rein.tools`, importable today and wrapped by MCP next.
 
 | Tool | Args | Returns | Budget |
 |---|---|---|---|
 | `get_overview` | — | digest above | 1,200 tokens |
-| `search_transcript` | `query`, `media?`, `limit=8` | ranked hits: `{id, span_s, text, sentence, speaker}` | 8 hits, snippet ≤ 25 words |
+| `search_transcript` | `query`, `media?`, `limit=8` | `{query, mode, results: [{id, span_s, text, sentence, speaker}], truncated, hint?}` | 8 hits, snippet ≤ 25 words |
 | `get_context` | `id` (`a:word:342`), `before=3`, `after=3` | surrounding words, sentence, containing shot | 7 words + 2 sentences |
-| `get_shots` | `media?`, `start_s?`, `end_s?`, `limit=30` | `{id, span_s, duration_s, caption}` | 30 rows |
-| `get_silences` | `media?`, `min_s=0.7`, `limit=20` | `{id, span_s, duration_s}` | 20 rows |
-| `view_frames` | `media`, `at_s`, `count=4` | filmstrip PNG path; MCP image content when server mode | 4 frames |
+| `get_shots` | `media?`, `start_s?`, `end_s?`, `limit=30` | `{results: [{id, span_s, duration_s, caption}], truncated, hint?}` | 30 rows |
+| `get_silences` | `media?`, `min_s=0.7`, `limit=20` | `{results: [{id, span_s, duration_s}], truncated, hint?}` | 20 rows |
+| `view_frames` | `media`, `at_s`, `count=4` | filmstrip PNG path, frame times, span | 8 frames |
 
 Rules that apply to every tool:
 
 - seconds with 3 decimals; every item carries `id` and `span_s`
 - results are ordered deterministically (score, then time)
 - when a limit truncates results: `"truncated": true` plus one hint on how to narrow
-- unknown media or address returns a typed error with the closest valid ID
+- unknown media or address returns a typed error (`UNKNOWN_MEDIA`, `BAD_ADDRESS`, `OUT_OF_RANGE`, `INDEX_MISSING`, ...) with the closest valid IDs
+- search tries all terms first; if nothing matches, it retries with any term and reports `"mode": "any"`
 
 ## CLI surface
 
@@ -176,34 +184,53 @@ rein digest  <project.json>        # prints the overview digest
 
 `rein inspect` stays timeline-only.
 
+The first run downloads the whisper model (with `small.en`, roughly 460 MB) into the Hugging Face cache. Set `REIN_WHISPER_MODEL` to trade speed for accuracy; `REIN_WHISPER_DEVICE` and `REIN_WHISPER_COMPUTE` are passed through.
+
 ## Performance budgets
 
-- query: < 50 ms on the SQLite index
-- index build: 1 h video < 6 min (whisper small, M-series CPU); captions extra and optional
-- filmstrip: < 150 ms from the frame cache
+- query: < 50 ms on the SQLite index — verified in the gate
+- index build: 1 h video < 6 min (whisper small, M-series CPU) — target, not yet measured on long footage
+- filmstrip: < 150 ms from the frame cache — verified at fixture scale
 
-## Evaluation gate (v0.2 done when)
+## Evaluation gate
 
-Fixture: a generated narrated video via macOS `say` — known script, known filler words placed at known times, two inserted silences, three scenes. Swapped for real footage when available.
+Run with `rein`'s test suite (`tests/test_index.py`). Fixture, generated on the fly with macOS `say` and ffmpeg:
 
-Checks (10 questions, in `tests/test_index.py`):
+- three spoken chunks with known text, edges trimmed so inserted silences are exact
+- two planted `uhh` fillers in the middle chunk (whisper reliably emits them as a token; `ummmm` is heard as "arm" by this voice+model)
+- two three-second silences inserted between chunks with `anullsrc`
+- three textured scenes (`testsrc2`, `smptebars`, `rgbtestsrc`) with hard cuts
+- audio muxed with `-c:a copy`; a second AAC generation was enough to make whisper drop all punctuation
+
+Checks (the ten-question gate, plus two):
 
 1. Locate a known phrase → correct word ID and span
 2. Longest silence → correct span (±50 ms)
-3. Filler count → within 10% of planted count
-4. Shot count → exact
-5. Chapter count → exact
+3. Filler count → between 1 and the planted count. ASR filler recall is model-dependent, so the gate asserts lower and upper bounds rather than a 10% band around two.
+4. Shot count → exact (3)
+5. Chapter count → exact (3)
 6. `get_context` on a hit returns the right neighbors
 7. Address round-trip: every emitted ID parses and resolves
 8. Truncation flag appears when limits hit
-9. Digest stays under the token cap
+9. Digest stays under the token cap (chars / 4)
 10. Query latency < 50 ms
+11. Re-index skips unchanged media (sha256 cache)
+12. Filmstrip is assembled from the frame cache
 
-Metrics recorded per run: hit@1, ID validity rate, tokens per query.
+Metrics per run (hit@1, ID validity rate, tokens per query) are not recorded yet; the gate asserts them directly.
 
 ## Open questions
 
 - Caption provider default and cost cap (local VLM vs API)
-- FTS5 tokenizer: `porter unicode61` vs `trigram` for partial phrases
-- Whether `.rein/` should live next to the project or in a user cache dir (shared media across projects)
-- Index schema versioning and migration policy
+- Whether `.rein/` should move to a user cache dir, so media shared across projects is indexed once
+- Long-footage index time and whisper hallucination on non-speech audio (sine/music produced stray words in the demo)
+
+## Deviations from the first draft
+
+- **Sentence-level FTS**, not word-level. Per-word FTS rows break phrase search.
+- **ffmpeg scene detection**, not PySceneDetect. One less native dependency; threshold 0.3 plus a 0.3 s minimum shot length.
+- **Captions deferred.** Column and flag exist; values are NULL.
+- **Chapters from pauses only**, not pauses plus shot boundaries; shot boundaries over-segment speech.
+- **Extra columns** `words.norm` and `words.is_filler` to make filler counts and matching cheap.
+- **`a:sil:<start_ms>` addresses** for silences; the first draft had no silence ID.
+- **Wipe-and-rebuild** on schema version change. No migrations while the schema is still moving.

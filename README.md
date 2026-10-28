@@ -1,8 +1,8 @@
 # rein
 
-A harness for LLM video editing. The LLM decides *what* to edit; rein owns *how* — deterministic timing, validated timelines, and frame-accurate rendering.
+A harness for LLM video editing. The LLM decides *what* to edit; rein owns *how* — deterministic timing, validated timelines, frame-accurate rendering, and a queryable map of the media.
 
-v1 scope: one video track, one music track, anchor-based timing, FFmpeg render. No LLM in the loop yet — this is the deterministic core a model will later drive through tools.
+v0.2 scope: one video track, one music track, anchor-based timing, FFmpeg render, and the index pipeline (transcript, sentences, silences, shots, chapters, frame cache) with six agent-facing query tools. No LLM in the loop yet — this is the deterministic core a model will drive next.
 
 ## Install
 
@@ -12,6 +12,8 @@ python3 -m venv .venv
 ```
 
 Requires `ffmpeg` and `ffprobe` on PATH. Media paths in a project file are relative to the project file.
+
+`rein index` downloads the whisper model on first use (`small.en`, about 460 MB) into the Hugging Face cache. Override with `REIN_WHISPER_MODEL` (for example `base` or `medium`). The eval-gate tests also need macOS `say`.
 
 ## Try it
 
@@ -26,9 +28,33 @@ Creates `rein-demo/` with synthetic assets, `project.json`, and `out.mp4`.
 ```
 rein validate <project.json>
 rein inspect  <project.json>
+rein index    <project.json> [--force] [--no-captions]
+rein digest   <project.json>
 rein render   <project.json> [-o out.mp4] [--proxy]
 rein demo     [--dir rein-demo]
 ```
+
+## Index
+
+`rein index` builds `.rein/index.sqlite` next to the project: word-timestamped transcript, sentences, silences, shots, chapters, and a 2 fps JPEG frame cache. Unchanged media is skipped by sha256.
+
+```
+$ rein index project.json
+a: probing
+a: extracting audio
+a: transcribing 1284.2s
+a: detecting silences
+a: detecting shots
+a: caching frames
+indexed a: 1284.2s  3421 words  31 shots  9 silences  6 chapters  2568 frames
+index: .rein/index.sqlite  (94.2s)
+```
+
+`rein digest` prints the bounded overview an agent starts from. The query tools in `rein.tools` — `get_overview`, `search_transcript`, `get_context`, `get_shots`, `get_silences`, `view_frames` — are plain Python today and become the MCP surface next. Design, addresses, budgets, and the ten-check evaluation gate: [docs/index.md](docs/index.md).
+
+A filmstrip assembled by `view_frames` around a scene cut in the test fixture:
+
+![Filmstrip: five frames of one scene, then three of the next](docs/index-filmstrip.png)
 
 ## Project format
 
@@ -78,9 +104,8 @@ All timeline math is integer frames at the project fps. Validator errors carry s
 
 ## Roadmap
 
-- index pipeline: transcript, shot list, loudness
-- agent loop + MCP tool surface
+- ~~index pipeline: transcript, shots, silences, chapters, frames~~ (v0.2)
+- agent loop + MCP tool surface, op log, proxy preview server
 - beat-grid edits for music-led formats
 - procedural animation via Remotion
-- proxy preview server
 - macOS app shell
