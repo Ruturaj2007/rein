@@ -10,9 +10,31 @@ stable and self-describing.
 
 from __future__ import annotations
 
+import copy
 from typing import Any
 
-AUDIO_FIELDS = ("gain_db", "fade_in", "fade_out")
+GAIN_FIELDS = ("gain_db",)
+FADE_FIELDS = ("fade_in", "fade_out")
+DUCK_FIELDS = ("duck_db", "duck_pad")
+
+
+def _replacement_clips(
+    doc: dict[str, Any], args: dict[str, Any]
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """The track to rewrite and the clip dicts that should replace its contents."""
+    track_id = args.get("track")
+    if not isinstance(track_id, str):
+        raise OpError("BAD_ARGS", "track is required")
+    track = _track(doc, track_id)
+    clips = args.get("clips")
+    if not isinstance(clips, list):
+        raise OpError("BAD_ARGS", "replace_clips needs a clips list")
+    ids = [clip.get("id") if isinstance(clip, dict) else None for clip in clips]
+    if any(not isinstance(clip_id, str) for clip_id in ids):
+        raise OpError("BAD_ARGS", "every replacement clip needs an id")
+    if len(set(ids)) != len(ids):
+        raise OpError("DUP_CLIP_ID", f"replacement clips repeat an id: {ids}")
+    return track, clips
 
 
 class OpError(Exception):
@@ -100,17 +122,71 @@ def build_inverse(doc: dict[str, Any], op: str, args: dict[str, Any]) -> dict[st
             },
         }
 
+    if op == "trim_head":
+        track_id, clip_id = _require_clip_args(args)
+        clip = _clip(_track(doc, track_id), clip_id)
+        return {
+            "op": "trim_head",
+            "args": {
+                "track": track_id,
+                "clip_id": clip_id,
+                "source_in": clip.get("source_in", "media.start"),
+                "timeline_start": clip.get("timeline_start", "auto"),
+            },
+        }
+
+    if op == "set_speed":
+        track_id, clip_id = _require_clip_args(args)
+        clip = _clip(_track(doc, track_id), clip_id)
+        if "speed" not in args:
+            raise OpError("BAD_ARGS", "set_speed needs speed")
+        return {
+            "op": "set_speed",
+            "args": {"track": track_id, "clip_id": clip_id, "speed": clip.get("speed", 1.0)},
+        }
+
     if op == "set_audio":
         track_id, clip_id = _require_clip_args(args)
         clip = _clip(_track(doc, track_id), clip_id)
         if clip.get("kind") != "audio":
             raise OpError("BAD_ARGS", f"clip {clip_id!r} is not an audio clip")
-        fields = {key: clip.get(key) for key in AUDIO_FIELDS if key in args}
+        fields = {key: clip.get(key) for key in GAIN_FIELDS if key in args}
         if not fields:
-            raise OpError("BAD_ARGS", f"set_audio needs one of {', '.join(AUDIO_FIELDS)}")
+            raise OpError("BAD_ARGS", f"set_audio needs one of {', '.join(GAIN_FIELDS)}")
         return {
             "op": "set_audio",
             "args": {"track": track_id, "clip_id": clip_id, **fields},
+        }
+
+    if op == "set_fade":
+        track_id, clip_id = _require_clip_args(args)
+        clip = _clip(_track(doc, track_id), clip_id)
+        fields = {key: clip.get(key, 0.0) for key in FADE_FIELDS if key in args}
+        if not fields:
+            raise OpError("BAD_ARGS", f"set_fade needs one of {', '.join(FADE_FIELDS)}")
+        return {
+            "op": "set_fade",
+            "args": {"track": track_id, "clip_id": clip_id, **fields},
+        }
+
+    if op == "set_duck":
+        track_id, clip_id = _require_clip_args(args)
+        clip = _clip(_track(doc, track_id), clip_id)
+        if clip.get("kind") != "audio":
+            raise OpError("BAD_ARGS", f"clip {clip_id!r} is not an audio clip")
+        fields = {key: clip.get(key, 0.0) for key in DUCK_FIELDS if key in args}
+        if not fields:
+            raise OpError("BAD_ARGS", f"set_duck needs one of {', '.join(DUCK_FIELDS)}")
+        return {
+            "op": "set_duck",
+            "args": {"track": track_id, "clip_id": clip_id, **fields},
+        }
+
+    if op == "replace_clips":
+        track, _ = _replacement_clips(doc, args)
+        return {
+            "op": "replace_clips",
+            "args": {"track": args["track"], "clips": copy.deepcopy(track["clips"])},
         }
 
     if op == "set_markers":
@@ -164,18 +240,84 @@ def apply_op(doc: dict[str, Any], op: str, args: dict[str, Any]) -> None:
         _clip(_track(doc, track_id), clip_id)["timeline_start"] = start
         return
 
+    if op == "trim_head":
+        track_id, clip_id = _require_clip_args(args)
+        source_in = args.get("source_in")
+        start = args.get("timeline_start")
+        if not isinstance(source_in, str) or not isinstance(start, str):
+            raise OpError(
+                "BAD_ARGS",
+                "trim_head needs source_in and timeline_start time strings",
+            )
+        clip = _clip(_track(doc, track_id), clip_id)
+        clip["source_in"] = source_in
+        clip["timeline_start"] = start
+        return
+
+    if op == "set_speed":
+        track_id, clip_id = _require_clip_args(args)
+        speed = args.get("speed")
+        if not isinstance(speed, (int, float)) or speed < 0.25 or speed > 8:
+            raise OpError("BAD_ARGS", "speed must be a number from 0.25 to 8")
+        _clip(_track(doc, track_id), clip_id)["speed"] = float(speed)
+        return
+
     if op == "set_audio":
         track_id, clip_id = _require_clip_args(args)
         clip = _clip(_track(doc, track_id), clip_id)
         if clip.get("kind") != "audio":
             raise OpError("BAD_ARGS", f"clip {clip_id!r} is not an audio clip")
         changed = False
-        for key in AUDIO_FIELDS:
+        for key in GAIN_FIELDS:
             if key in args:
-                clip[key] = args[key]
+                gain = args[key]
+                if not isinstance(gain, (int, float)):
+                    raise OpError("BAD_ARGS", "gain_db must be a number")
+                clip[key] = float(gain)
                 changed = True
         if not changed:
-            raise OpError("BAD_ARGS", f"set_audio needs one of {', '.join(AUDIO_FIELDS)}")
+            raise OpError("BAD_ARGS", f"set_audio needs one of {', '.join(GAIN_FIELDS)}")
+        return
+
+    if op == "set_fade":
+        track_id, clip_id = _require_clip_args(args)
+        clip = _clip(_track(doc, track_id), clip_id)
+        changed = False
+        for key in FADE_FIELDS:
+            if key in args:
+                value = args[key]
+                if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+                    raise OpError("BAD_ARGS", f"{key} must be a number of seconds, 0 or more")
+                clip[key] = float(value)
+                changed = True
+        if not changed:
+            raise OpError("BAD_ARGS", f"set_fade needs one of {', '.join(FADE_FIELDS)}")
+        return
+
+    if op == "set_duck":
+        track_id, clip_id = _require_clip_args(args)
+        clip = _clip(_track(doc, track_id), clip_id)
+        if clip.get("kind") != "audio":
+            raise OpError("BAD_ARGS", f"clip {clip_id!r} is not an audio clip")
+        changed = False
+        for key in DUCK_FIELDS:
+            if key in args:
+                value = args[key]
+                if isinstance(value, bool) or not isinstance(value, (int, float)):
+                    raise OpError("BAD_ARGS", f"{key} must be a number")
+                if key == "duck_db" and value > 0:
+                    raise OpError("BAD_ARGS", "duck_db is the level you give up, so it must be 0 or less")
+                if key == "duck_pad" and value < 0:
+                    raise OpError("BAD_ARGS", "duck_pad is a number of seconds, 0 or more")
+                clip[key] = float(value)
+                changed = True
+        if not changed:
+            raise OpError("BAD_ARGS", f"set_duck needs one of {', '.join(DUCK_FIELDS)}")
+        return
+
+    if op == "replace_clips":
+        track, clips = _replacement_clips(doc, args)
+        track["clips"] = copy.deepcopy(clips)
         return
 
     if op == "set_markers":

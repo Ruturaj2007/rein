@@ -8,7 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from rein.preview import create_server
+from rein.indexer import SCHEMA_VERSION, connect, db_path
+from rein.media import probe as default_probe
+from rein.preview import PreviewState, create_server
+from rein.render import RenderError
+from rein.session import EditSession, read_log
 
 PROJECT = {
     "name": "preview-test",
@@ -123,6 +127,59 @@ def wait_for(base: str, predicate, timeout: float = 20.0) -> dict:
     raise AssertionError(f"condition not met; last state: {json.dumps(state(base))[:800]}")
 
 
+def post(base: str, path: str, payload: dict, headers: dict | None = None):
+    request = urllib.request.Request(
+        base + path,
+        data=json.dumps(payload).encode("utf-8"),
+        method="POST",
+        headers={"Content-Type": "application/json", **(headers or {})},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            raw = response.read()
+            status = response.status
+    except urllib.error.HTTPError as exc:
+        raw = exc.read()
+        status = exc.code
+    try:
+        return status, json.loads(raw)
+    except ValueError:
+        return status, {"raw": raw.decode("utf-8", "replace")}
+
+
+def seed_silences(base: Path, pauses: list[tuple[int, int]], media: str = "a") -> None:
+    """A usable index with just the pause list the cutter reads."""
+    conn = connect(db_path(base))
+    conn.execute(
+        "INSERT OR REPLACE INTO meta(key, value) VALUES('schema_version', ?)",
+        (str(SCHEMA_VERSION),),
+    )
+    conn.executemany(
+        "INSERT INTO silences(media_id, start_ms, end_ms) VALUES(?, ?, ?)",
+        [(media, start, end) for start, end in pauses],
+    )
+    conn.commit()
+    conn.close()
+
+
+def test_cut_endpoint_tightens_and_logs(server, project_path):
+    seed_silences(project_path.parent, [(300, 700)])
+
+    status, result = post(server, "/api/cut", {"track": "v1"})
+    assert status == 200, result
+    assert result["cut"]["seconds_removed"] == 0.6
+    video = [t for t in json.loads(project_path.read_text())["tracks"] if t["id"] == "v1"][0]
+    assert [clip["id"] for clip in video["clips"]] == ["c1", "c1s1"]
+
+    record = read_log(project_path)[-1]
+    assert record["op"] == "replace_clips"
+    assert record["author"] == "human"
+    assert state(server)["ops"][0]["note"] == "cut 0.6 s of dead air from 1 clip on v1"
+
+    status, refused = post(server, "/api/cut", {"clip_id": "c1"})
+    assert status == 400
+
+
 def test_dashboard_and_state(server):
     status, headers, body = get(f"{server}/")
     assert status == 200
@@ -167,6 +224,24 @@ def test_render_refreshes_after_edit(server, project_path):
     assert latest["preview"]["stale"] is False
 
 
+def test_failed_render_is_reported(project_path, monkeypatch):
+    def boom(*args, **kwargs):
+        raise RenderError("synthetic render failure")
+
+    monkeypatch.setattr("rein.preview.render", boom)
+    state = PreviewState(project_path)
+
+    deadline = time.time() + 10
+    while time.time() < deadline:
+        snapshot = state.snapshot()
+        if snapshot["preview"]["status"] != "rendering":
+            break
+        time.sleep(0.1)
+    assert snapshot["preview"]["status"] == "error"
+    assert "synthetic render failure" in snapshot["preview"]["error"]
+    assert snapshot["preview"]["stale"] is False
+
+
 def test_invalid_project_is_reported(server, project_path):
     wait_for(server, lambda s: s["preview"]["status"] == "ready")
     project_path.write_text("{broken")
@@ -174,3 +249,198 @@ def test_invalid_project_is_reported(server, project_path):
     snapshot = wait_for(server, lambda s: s["preview"]["status"] == "invalid")
     assert snapshot["ok"] is False
     assert snapshot["issues"]["errors"][0]["code"] == "PROJECT_UNREADABLE"
+
+
+def test_edit_endpoint_applies_and_logs_human(server, project_path):
+    wait_for(server, lambda s: s["preview"]["status"] == "ready")
+    status, result = post(
+        server,
+        "/api/edit",
+        {
+            "op": "trim_clip",
+            "args": {"track": "v1", "clip_id": "c1", "source_out": "0.5s"},
+        },
+    )
+    assert status == 200, result
+    assert result["ok"] is True
+
+    data = json.loads(project_path.read_text())
+    assert data["tracks"][0]["clips"][0]["source_out"] == "0.5s"
+    records = read_log(project_path)
+    assert records[-1]["op"] == "trim_clip"
+    assert records[-1]["author"] == "human"
+
+
+def test_edit_endpoint_refuses_invalid_edit(server, project_path):
+    wait_for(server, lambda s: s["preview"]["status"] == "ready")
+    before = project_path.read_text()
+    status, result = post(
+        server,
+        "/api/edit",
+        {
+            "op": "trim_clip",
+            "args": {"track": "v1", "clip_id": "c1", "source_out": "9s"},
+        },
+    )
+    assert status == 409
+    assert result["ok"] is False
+    assert result["error"]["code"] == "SOURCE_OUT_OF_BOUNDS"
+    assert project_path.read_text() == before
+
+
+def test_edit_endpoint_rejects_other_origins(server, project_path):
+    before = project_path.read_text()
+    status, _result = post(
+        server,
+        "/api/edit",
+        {"op": "trim_clip", "args": {"track": "v1", "clip_id": "c1"}},
+        headers={"Origin": "http://evil.example"},
+    )
+    assert status == 403
+    assert project_path.read_text() == before
+
+
+def test_undo_endpoint_restores_last_edit(server, project_path):
+    wait_for(server, lambda s: s["preview"]["status"] == "ready")
+    status, result = post(
+        server,
+        "/api/edit",
+        {
+            "op": "trim_clip",
+            "args": {"track": "v1", "clip_id": "c1", "source_out": "0.5s"},
+        },
+    )
+    assert status == 200 and result["ok"]
+
+    status, result = post(server, "/api/undo", {})
+    assert status == 200, result
+    assert result["ok"] is True
+    data = json.loads(project_path.read_text())
+    assert data["tracks"][0]["clips"][0]["source_out"] == "1s"
+    records = read_log(project_path)
+    assert [record["op"] for record in records] == ["trim_clip", "trim_clip"]
+    assert all(record["author"] == "human" for record in records)
+
+
+def test_edit_endpoint_rejects_bad_json(server):
+    request = urllib.request.Request(
+        server + "/api/edit",
+        data=b"{not json",
+        method="POST",
+        headers={"Content-Type": "application/json"},
+    )
+    with pytest.raises(urllib.error.HTTPError) as info:
+        urllib.request.urlopen(request, timeout=10)
+    assert info.value.code == 400
+
+
+def fake_agent_runner(
+    project_path,
+    prompt,
+    *,
+    client,
+    approve,
+    author,
+    on_event,
+    probe_fn=default_probe,
+):
+    on_event({"step": 1, "tool": "get_timeline", "args": {}, "ok": True})
+    args = {"track": "v1", "clip_id": "c1", "timeline_start": "0.2s"}
+    if not approve("move_clip", args):
+        return {"ok": True, "summary": "declined; nothing changed", "steps": 1, "events": []}
+    session = EditSession(project_path, author=author, probe_fn=probe_fn)
+    result = session.apply("move_clip", args)
+    on_event({"step": 2, "tool": "move_clip", "args": args, "ok": result["ok"]})
+    return {"ok": True, "summary": "moved c1", "steps": 2, "events": []}
+
+
+@pytest.fixture
+def agent_server(project_path):
+    httpd, state_obj = create_server(project_path, "127.0.0.1", 0)
+    state_obj.agent._runner = fake_agent_runner
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{httpd.server_address[1]}"
+    yield base
+    httpd.shutdown()
+    httpd.server_close()
+    thread.join(timeout=5)
+
+
+def test_agent_waits_for_approval_then_applies(agent_server, project_path):
+    status, result = post(agent_server, "/api/agent", {"prompt": "move c1 later"})
+    assert status == 200, result
+    assert result["ok"] is True
+
+    snapshot = wait_for(agent_server, lambda s: s["agent"]["status"] == "waiting")
+    assert snapshot["agent"]["pending"]["op"] == "move_clip"
+    assert snapshot["agent"]["events"][0]["tool"] == "get_timeline"
+
+    status, result = post(agent_server, "/api/agent/decision", {"decision": "y"})
+    assert status == 200, result
+    snapshot = wait_for(agent_server, lambda s: s["agent"]["status"] == "done")
+    assert snapshot["agent"]["summary"] == "moved c1"
+    assert snapshot["agent"]["pending"] is None
+
+    data = json.loads(project_path.read_text())
+    assert data["tracks"][0]["clips"][0]["timeline_start"] == "0.2s"
+    assert read_log(project_path)[-1]["author"] == "agent"
+
+
+def test_agent_declined_edit_is_not_applied(agent_server, project_path):
+    status, _result = post(agent_server, "/api/agent", {"prompt": "move c1 later"})
+    assert status == 200
+    wait_for(agent_server, lambda s: s["agent"]["status"] == "waiting")
+
+    status, result = post(agent_server, "/api/agent/decision", {"decision": "n"})
+    assert status == 200, result
+    snapshot = wait_for(agent_server, lambda s: s["agent"]["status"] == "done")
+    assert snapshot["agent"]["summary"].startswith("declined")
+    assert read_log(project_path) == []
+    assert json.loads(project_path.read_text())["tracks"][0]["clips"][0]["timeline_start"] == "0s"
+
+
+def test_agent_start_rejects_cross_origin(agent_server):
+    status, _result = post(
+        agent_server,
+        "/api/agent",
+        {"prompt": "move c1"},
+        headers={"Origin": "http://evil.example"},
+    )
+    assert status == 403
+
+
+def test_agent_start_requires_prompt(agent_server):
+    status, result = post(agent_server, "/api/agent", {"prompt": "   "})
+    assert status == 409
+    assert result["error"]["code"] == "BAD_ARGS"
+
+
+def test_comment_endpoints_and_state(server):
+    status, result = post(server, "/api/comment", {"at": 0.4, "text": "tighten this cut"})
+    assert status == 200, result
+    assert result["comment"]["id"] == "n1"
+    assert result["comment"]["author"] == "human"
+
+    snapshot = state(server)
+    assert [note["text"] for note in snapshot["comments"]] == ["tighten this cut"]
+
+    status, result = post(server, "/api/comment/resolve", {"id": "n1"})
+    assert status == 200, result
+    assert state(server)["comments"][0]["resolved"] is True
+
+    status, result = post(server, "/api/comment/resolve", {"id": "n1", "resolved": False})
+    assert status == 200
+    assert state(server)["comments"][0]["resolved"] is False
+
+
+def test_comment_endpoint_refuses_empty_text(server):
+    status, result = post(server, "/api/comment", {"at": 0.4, "text": "  "})
+    assert status == 409
+    assert result["error"]["code"] == "BAD_ARGS"
+
+
+def test_comment_endpoint_refuses_unknown_id(server):
+    status, result = post(server, "/api/comment/resolve", {"id": "nope"})
+    assert status == 409
+    assert result["error"]["code"] == "NO_COMMENT"

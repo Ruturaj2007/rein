@@ -28,13 +28,16 @@ def timeline_payload(project: Project, resolved: ResolvedTimeline) -> dict[str, 
                 "end": seconds(clip.timeline_end, resolved.fps),
                 "source_in": seconds(clip.source_in, resolved.fps),
                 "source_out": seconds(clip.source_out, resolved.fps),
+                "speed": clip.speed,
+                "fade_in": clip.fade_in,
+                "fade_out": clip.fade_out,
                 "anchor_in": source.source_in if source else None,
                 "anchor_out": source.source_out if source else None,
             }
             if clip.kind == "audio":
                 entry["gain_db"] = clip.gain_db
-                entry["fade_in"] = clip.fade_in
-                entry["fade_out"] = clip.fade_out
+                entry["duck_db"] = clip.duck_db
+                entry["duck_pad"] = clip.duck_pad
             clips.append(entry)
         tracks.append({"id": track.id, "kind": track.kind, "clips": clips})
 

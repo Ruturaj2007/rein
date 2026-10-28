@@ -160,6 +160,77 @@ def test_set_audio_and_undo(session, project_path):
     assert data["tracks"][1]["clips"][0]["gain_db"] == -18
 
 
+def test_set_fade_and_undo(session, project_path):
+    result = session.apply(
+        "set_fade", {"track": "v1", "clip_id": "c1", "fade_in": 0.25, "fade_out": 0.5}
+    )
+    assert result["ok"], result
+    clip = json.loads(project_path.read_text())["tracks"][0]["clips"][0]
+    assert (clip["fade_in"], clip["fade_out"]) == (0.25, 0.5)
+
+    result = session.undo()
+    assert result["ok"], result
+    clip = json.loads(project_path.read_text())["tracks"][0]["clips"][0]
+    assert (clip["fade_in"], clip["fade_out"]) == (0.0, 0.0)
+
+
+def test_set_duck_and_undo(session, project_path):
+    result = session.apply(
+        "set_duck", {"track": "a1", "clip_id": "m1", "duck_db": -12, "duck_pad": 0.4}
+    )
+    assert result["ok"], result
+    clip = json.loads(project_path.read_text())["tracks"][1]["clips"][0]
+    assert (clip["duck_db"], clip["duck_pad"]) == (-12, 0.4)
+
+    result = session.apply("set_duck", {"track": "v1", "clip_id": "c1", "duck_db": -12})
+    assert not result["ok"]
+    assert result["error"]["code"] == "BAD_ARGS"
+
+    result = session.undo()
+    assert result["ok"], result
+    clip = json.loads(project_path.read_text())["tracks"][1]["clips"][0]
+    assert (clip["duck_db"], clip["duck_pad"]) == (0.0, 0.25)
+
+
+def test_trim_head_moves_start_and_in_point_together(session, project_path):
+    result = session.apply(
+        "trim_head",
+        {
+            "track": "v1",
+            "clip_id": "c2",
+            "source_in": "0.2s",
+            "timeline_start": "1.2s",
+        },
+    )
+    assert result["ok"], result
+    data = json.loads(project_path.read_text())
+    clip = data["tracks"][0]["clips"][1]
+    assert clip["source_in"] == "0.2s"
+    assert clip["timeline_start"] == "1.2s"
+    assert result["timeline"]["tracks"][0]["clips"][1]["start"] == 1.2
+
+    session.undo()
+    data = json.loads(project_path.read_text())
+    clip = data["tracks"][0]["clips"][1]
+    assert clip.get("source_in", "media.start") == "media.start"
+    assert clip["timeline_start"] == "1s"
+
+
+def test_set_speed_changes_timeline_duration_and_undoes(session, project_path):
+    assert session.timeline()["timeline"]["tracks"][0]["clips"][1]["end"] == 2.0
+    result = session.apply("set_speed", {"track": "v1", "clip_id": "c2", "speed": 2})
+    assert result["ok"], result
+    clip = result["timeline"]["tracks"][0]["clips"][1]
+    assert clip["speed"] == 2
+    assert clip["end"] == 1.5
+    assert json.loads(project_path.read_text())["tracks"][0]["clips"][1]["speed"] == 2
+
+    result = session.undo()
+    assert result["ok"], result
+    assert result["timeline"]["tracks"][0]["clips"][1]["end"] == 2.0
+    assert json.loads(project_path.read_text())["tracks"][0]["clips"][1]["speed"] == 1
+
+
 def test_overlap_is_refused(session):
     result = session.apply(
         "move_clip", {"track": "v1", "clip_id": "c2", "timeline_start": "0.5s"}
@@ -212,5 +283,47 @@ def test_sessions_see_each_others_edits(project_path):
     assert parse_seconds("3s") == c3["start"]
 
 
+def test_concurrent_sessions_do_not_reuse_sequence_numbers(project_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    def add(index: int) -> dict:
+        session = EditSession(project_path, author="human", probe_fn=fake_probe)
+        clip = {
+            "kind": "video",
+            "id": f"x{index}",
+            "media": "a",
+            "source_out": "0.2s",
+            "timeline_start": f"{2 + index * 0.2}s",
+        }
+        return session.apply("add_clip", {"track": "v1", "clip": clip})
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(add, range(8)))
+
+    assert all(result["ok"] for result in results), results
+    records = read_log(project_path)
+    assert len(records) == 8
+    assert sorted(record["seq"] for record in records) == list(range(1, 9))
+    ids = clip_ids(project_path)
+    assert len(set(ids)) == len(ids) == 11  # c1, c2, m1 + eight new clips
+
+
 def test_log_path_lives_under_rein_dir(project_path, tmp_path):
     assert log_path(project_path) == tmp_path / ".rein" / "ops.jsonl"
+
+
+def test_a_note_describes_the_edit_and_survives_undo(session, project_path):
+    clip = dict(NEW_CLIP, id="c4", timeline_start="2s")
+    result = session.apply(
+        "add_clip", {"track": "v1", "clip": clip}, note="added the outro"
+    )
+    assert result["ok"], result
+    assert read_log(project_path)[-1]["note"] == "added the outro"
+
+    assert session.undo()["ok"]
+    assert read_log(project_path)[-1]["note"] == "undid added the outro"
+
+
+def test_ops_without_a_note_stay_quiet(session, project_path):
+    assert session.apply("set_speed", {"track": "v1", "clip_id": "c1", "speed": 2})["ok"]
+    assert "note" not in read_log(project_path)[-1]

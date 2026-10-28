@@ -163,6 +163,20 @@ def test_trim_move_remove(toolbox, project_path):
     assert [c["id"] for c in read(project_path)["tracks"][0]["clips"]] == ["c2"]
 
 
+def test_trim_head_moves_source_and_start_together(toolbox, project_path):
+    result = toolbox.call(
+        "trim_head",
+        {"track": "v1", "clip_id": "c1", "source_in": "0.2s", "timeline_start": "0.2s"},
+    )
+    assert result["ok"], result
+    clip = read(project_path)["tracks"][0]["clips"][0]
+    assert clip["source_in"] == "0.2s"
+    assert clip["timeline_start"] == "0.2s"
+    resolved = result["timeline"]["tracks"][0]["clips"][0]
+    assert resolved["start"] == 0.2
+    assert resolved["end"] == 1.0
+
+
 def test_trim_requires_a_bound(toolbox):
     result = toolbox.call("trim_clip", {"track": "v1", "clip_id": "c1"})
     assert not result["ok"]
@@ -170,13 +184,80 @@ def test_trim_requires_a_bound(toolbox):
 
 
 def test_set_audio(toolbox, project_path):
-    result = toolbox.call(
-        "set_audio", {"track": "a1", "clip_id": "m1", "gain_db": -8, "fade_out": 1}
-    )
+    result = toolbox.call("set_audio", {"track": "a1", "clip_id": "m1", "gain_db": -8})
     assert result["ok"], result
     clip = read(project_path)["tracks"][1]["clips"][0]
     assert clip["gain_db"] == -8
-    assert clip["fade_out"] == 1.0
+
+
+def test_set_audio_rejects_fades(toolbox):
+    result = toolbox.call("set_audio", {"track": "a1", "clip_id": "m1", "fade_out": 1})
+    assert not result["ok"]
+    assert result["error"]["code"] == "BAD_ARGS"
+
+
+def test_set_fade_works_on_both_kinds(toolbox, project_path):
+    assert toolbox.call(
+        "set_fade", {"track": "v1", "clip_id": "c1", "fade_out": 0.5}
+    )["ok"]
+    assert toolbox.call(
+        "set_fade", {"track": "a1", "clip_id": "m1", "fade_in": 0.5, "fade_out": 0.25}
+    )["ok"]
+    data = read(project_path)
+    assert data["tracks"][0]["clips"][0]["fade_out"] == 0.5
+    clip = data["tracks"][1]["clips"][0]
+    assert (clip["fade_in"], clip["fade_out"]) == (0.5, 0.25)
+
+
+def test_set_fade_needs_a_field(toolbox):
+    result = toolbox.call("set_fade", {"track": "v1", "clip_id": "c1"})
+    assert not result["ok"]
+    assert result["error"]["code"] == "BAD_ARGS"
+
+
+def test_negative_fade_is_refused(toolbox, project_path):
+    result = toolbox.call("set_fade", {"track": "v1", "clip_id": "c1", "fade_in": -1})
+    assert not result["ok"]
+    assert result["error"]["code"] in {"BAD_ARGS", "SCHEMA"}
+    assert read(project_path)["tracks"][0]["clips"][0].get("fade_in", 0) == 0
+
+
+def test_set_duck_needs_an_indexed_voice(toolbox, project_path):
+    result = toolbox.call("set_duck", {"track": "a1", "clip_id": "m1", "duck_db": -12})
+    assert not result["ok"]
+    assert result["error"]["code"] == "NO_SPEECH_TO_DUCK"
+    assert "rein index" in result["error"]["hint"]
+    assert read(project_path)["tracks"][1]["clips"][0]["duck_db"] == 0.0
+
+
+def test_set_duck_arguments(toolbox, project_path):
+    assert toolbox.call("set_duck", {"track": "a1", "clip_id": "m1", "duck_pad": 0.5})["ok"]
+    assert read(project_path)["tracks"][1]["clips"][0]["duck_pad"] == 0.5
+
+    for args in (
+        {"track": "a1", "clip_id": "m1"},
+        {"track": "v1", "clip_id": "c1", "duck_db": -12},
+        {"track": "a1", "clip_id": "m1", "duck_db": 3},
+    ):
+        result = toolbox.call("set_duck", args)
+        assert not result["ok"], args
+        assert result["error"]["code"] == "BAD_ARGS"
+
+
+def test_add_clip_keeps_duck_on_audio_only(toolbox, project_path):
+    result = toolbox.call(
+        "add_clip",
+        {"track": "a1", "media": "m", "source_out": "2s", "duck_db": -18, "duck_pad": 0.4},
+    )
+    assert result["ok"], result
+    clip = read(project_path)["tracks"][1]["clips"][-1]
+    assert (clip["duck_db"], clip["duck_pad"]) == (-18, 0.4)
+
+    result = toolbox.call(
+        "add_clip", {"track": "v1", "media": "a", "source_out": "1s", "duck_db": -18}
+    )
+    assert result["ok"], result
+    assert "duck_db" not in read(project_path)["tracks"][0]["clips"][-1]
 
 
 def test_markers_upsert_and_remove(toolbox, project_path):
@@ -223,6 +304,30 @@ def test_read_only_toolbox_refuses_edits(project_path):
     assert timeline["ok"]
     assert timeline["timeline"]["duration"] == 1.0
     assert timeline["timeline"]["markers"] == {"mid": 1.0}
+
+
+def test_comments_via_tools(toolbox):
+    result = toolbox.call("add_comment", {"at": 0.25, "text": "cut tighter"})
+    assert result["ok"], result
+    notes = toolbox.call("get_comments")["comments"]
+    assert [note["id"] for note in notes] == ["n1"]
+    assert notes[0]["author"] == "agent"
+
+    assert toolbox.call("resolve_comment", {"id": "n1"})["ok"]
+    assert toolbox.call("get_comments")["comments"] == []
+    assert len(toolbox.call("get_comments", {"include_resolved": True})["comments"]) == 1
+
+    missing = toolbox.call("resolve_comment", {"id": "nope"})
+    assert not missing["ok"]
+    assert missing["error"]["code"] == "NO_COMMENT"
+
+
+def test_read_only_toolbox_refuses_comment_edits(project_path):
+    read_only = ToolBox(project_path, None, probe_fn=fake_probe)
+    result = read_only.call("add_comment", {"at": 0.5, "text": "x"})
+    assert not result["ok"]
+    assert result["error"]["code"] == "READ_ONLY"
+    assert read_only.call("get_comments")["ok"]
 
 
 def test_schemas_cover_handlers(toolbox):

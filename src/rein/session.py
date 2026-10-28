@@ -10,11 +10,13 @@ append-only and every state is attributable.
 from __future__ import annotations
 
 import copy
+import fcntl
 import json
 import os
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 from pydantic import ValidationError
 
@@ -35,6 +37,23 @@ class SessionError(Exception):
 
 def log_path(project_path: Path) -> Path:
     return project_path.parent / ".rein" / LOG_NAME
+
+
+@contextmanager
+def _write_lock(project_path: Path) -> Iterator[None]:
+    """Serialize the read-validate-write transaction across processes.
+
+    The preview server, the agent loop, and the CLI can all write. Without a
+    lock two writers can read the same log length and append the same seq.
+    """
+    path = log_path(project_path).with_name("ops.lock")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
 
 
 def read_log(project_path: Path) -> list[dict[str, Any]]:
@@ -98,6 +117,18 @@ class EditSession:
         args: dict[str, Any],
         *,
         author: str | None = None,
+        note: str | None = None,
+    ) -> dict[str, Any]:
+        with _write_lock(self.project_path):
+            return self._apply(op, args, author=author, note=note)
+
+    def _apply(
+        self,
+        op: str,
+        args: dict[str, Any],
+        *,
+        author: str | None = None,
+        note: str | None = None,
     ) -> dict[str, Any]:
         # Re-read first so edits made by another author (or program) between
         # calls are never silently overwritten.
@@ -146,17 +177,17 @@ class EditSession:
         self.project = project
         self.seq += 1
         _save(project, self.project_path)
-        _append(
-            self.project_path,
-            {
-                "seq": self.seq,
-                "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                "author": author or self.author,
-                "op": op,
-                "args": args,
-                "inverse": inverse,
-            },
-        )
+        record = {
+            "seq": self.seq,
+            "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "author": author or self.author,
+            "op": op,
+            "args": args,
+            "inverse": inverse,
+        }
+        if note:
+            record["note"] = note
+        _append(self.project_path, record)
         return {
             "ok": True,
             "seq": self.seq,
@@ -165,11 +196,16 @@ class EditSession:
         }
 
     def undo(self, *, author: str | None = None) -> dict[str, Any]:
-        records = read_log(self.project_path)
-        if not records:
-            return _refusal("NOTHING_TO_UNDO", "the op log is empty")
-        inverse = records[-1]["inverse"]
-        return self.apply(inverse["op"], inverse["args"], author=author or self.author)
+        with _write_lock(self.project_path):
+            records = read_log(self.project_path)
+            if not records:
+                return _refusal("NOTHING_TO_UNDO", "the op log is empty")
+            last = records[-1]
+            inverse = last["inverse"]
+            note = f"undid {last['note']}" if last.get("note") else None
+            return self._apply(
+                inverse["op"], inverse["args"], author=author or self.author, note=note
+            )
 
     # -- reading -----------------------------------------------------------
 

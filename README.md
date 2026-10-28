@@ -2,7 +2,7 @@
 
 A harness for LLM video editing. The LLM decides *what* to edit; rein owns *how* — deterministic timing, validated timelines, frame-accurate rendering, and an auditable edit history.
 
-v0.3 turns the engine into an editor: an agent loop over the timeline, word- and shot-accurate cut points from the media index, an append-only op log with undo, a live localhost preview, and an MCP server so any MCP client can drive it.
+v0.3 turns the engine into an editor: an agent loop over the timeline, word- and shot-accurate cut points from the media index, an append-only op log with undo, a live localhost preview, and an MCP server so any MCP client can drive it. v0.4 makes the preview a shared editing surface: drag clips, trim edges, and edit fields in the page, with every human edit validated, attributed, logged, and undoable exactly like the agent's. v0.5 adds the rest of the editorial vocabulary — transcript captions, per-clip speed, a beat grid with `beat:` cut anchors, review notes the agent can read, and an agent you can run from the preview page and approve edit by edit. v0.6 is the mix: fades that dip to black inside a cut, and music that steps back on its own whenever somebody talks.
 
 ## Install
 
@@ -24,15 +24,16 @@ TOKENHARBOR_BASE_URL=https://tokenharbor.ai/v1
 
 `.env.example` lists the same variables. The key is read from the environment or `.env` only; it is never written to the project or logged.
 
-Design notes: [docs/harness.md](docs/harness.md) covers the edit path, op log, agent loop, preview, and MCP; [docs/index.md](docs/index.md) covers the media index.
+Design notes: [docs/harness.md](docs/harness.md) covers the edit path, op log, agent loop, captions, speed, beats, preview and MCP; [docs/index.md](docs/index.md) covers the media index.
 
 ## Try it
 
 ```
 .venv/bin/rein demo                                  # synthetic assets + render
-.venv/bin/rein index rein-demo/project.json          # transcript/shots for the agent
-.venv/bin/rein preview rein-demo/project.json        # live proxy preview
+.venv/bin/rein index rein-demo/project.json          # transcript/shots/beats for the agent
+.venv/bin/rein preview rein-demo/project.json        # live proxy, agent and notes
 .venv/bin/rein agent rein-demo/project.json "tighten the opener and end on the bars" --auto
+.venv/bin/rein render rein-demo/project.json --captions -o captioned.mp4
 ```
 
 ## Commands
@@ -40,14 +41,16 @@ Design notes: [docs/harness.md](docs/harness.md) covers the edit path, op log, a
 ```
 rein validate <project.json>
 rein inspect  <project.json>
-rein index    <project.json> [--force] [--no-captions]
+rein index    <project.json> [--force]
 rein digest   <project.json>
 rein agent    <project.json> <instruction...> [--auto] [--model M] [--max-steps N] [--render]
 rein preview  <project.json> [--host H] [--port P] [--no-browser]
 rein mcp      <project.json> [--read-only]
 rein undo     <project.json>
 rein log      <project.json> [-n N]
-rein render   <project.json> [-o out.mp4] [--proxy]
+rein tighten  <project.json> --track v1 [--clip ID] [--min-gap 0.4] [--pad 0.1]
+rein render   <project.json> [-o out.mp4] [--proxy] [--captions]
+rein captions <project.json> [-o cues.srt]
 rein demo     [--dir rein-demo]
 ```
 
@@ -60,10 +63,11 @@ $ rein index project.json
 a: probing
 a: extracting audio
 a: transcribing 1284.2s
+a: detecting beats
 a: detecting silences
 a: detecting shots
 a: caching frames
-indexed a: 1284.2s  3421 words  31 shots  9 silences  6 chapters  2568 frames
+indexed a: 1284.2s  3421 words  31 shots  9 silences  6 chapters  2670 beats  2568 frames
 index: .rein/index.sqlite  (94.2s)
 ```
 
@@ -92,14 +96,15 @@ A filmstrip assembled by `view_frames` around a scene cut in the test fixture:
       "clips": [
         {"kind": "video", "id": "c1", "media": "a",
          "source_in": "media.start", "source_out": "2.5s",
-         "timeline_start": "0s"}
+         "timeline_start": "0s", "speed": 1.0, "fade_out": 0.5}
       ]
     },
     {
       "id": "a1", "kind": "audio",
       "clips": [
         {"kind": "audio", "id": "music", "media": "track",
-         "timeline_start": "0s", "gain_db": -18, "fade_in": 1, "fade_out": 1}
+         "timeline_start": "0s", "gain_db": -18, "fade_in": 1, "fade_out": 1,
+         "duck_db": -12}
       ]
     }
   ]
@@ -114,6 +119,7 @@ A filmstrip assembled by `view_frames` around a scene cut in the test fixture:
 | `"media.start"`, `"media.end"` | source media bounds |
 | `"word:a:342.start"`, `"word:a:342.end"` | a word's bounds in indexed media (source only) |
 | `"shot:a:12.start"`, `"shot:a:12.end"` | a shot's bounds in indexed media (source only) |
+| `"beat:a:12.start"`, `"beat:a:12.end"` | a beat of the media's tempo grid (source only) |
 | `"marker:drop"` | named marker |
 | `"clip:c1.end"` | another clip's timeline position |
 | `"auto"` | right after the previous clip on the track |
@@ -121,15 +127,113 @@ A filmstrip assembled by `view_frames` around a scene cut in the test fixture:
 
 Source anchors require `rein index` first. All timeline math is integer frames at the project fps. Validator errors carry stable codes (`TRACK_OVERLAP`, `SOURCE_OUT_OF_BOUNDS`, `ANCHOR_NO_INDEX`, ...) and hints so the agent can self-correct.
 
+### Speed
+
+Each clip takes `speed` from 0.25 to 8. Source bounds stay in media time and the timeline duration becomes `source duration / speed`, so `set_speed` never moves a cut point in the footage — only how long it occupies the timeline. Rendering uses `setpts` for video and chained `atempo` filters for audio (ffmpeg accepts 0.5–2.0 per filter, so 4x becomes two 2.0 stages). Caption cues are divided by the same factor, so a 2x clip's subtitles stay in sync.
+
+### Fades
+
+`fade_in` and `fade_out` are seconds, measured on the timeline, and both video and audio clips carry them:
+
+```
+$ rein agent project.json "dip to black between the two shots" --auto
+[3] set_fade {"track":"v1","clip_id":"c1","fade_out":0.5} -> ok
+[4] set_fade {"track":"v1","clip_id":"c2","fade_in":0.5} -> ok
+```
+
+A fade lives inside its own clip, so it never moves a cut or makes two clips overlap — the `TRACK_OVERLAP` invariant is untouched and a dip to black is two adjacent clips each ramping to their own edge. Video uses `fade=t=in/out`, audio the matching `afade` over the same span, and the validator refuses a fade that is longer than the clip (`FADE_TOO_LONG`, with the clip's own duration in the hint). Cross-dissolves and wipes still need frames that belong to neither clip, so they remain on the roadmap.
+
+The inspector edits both fields, and the timeline draws the ramp on the clip bar, so a dip is visible before it is rendered.
+
+### Ducking
+
+A music bed declares how far it gives way, and the transcript says when:
+
+```
+$ rein agent project.json "the music bed fights the voice" --auto
+[4] set_duck {"track":"a1","clip_id":"mus1","duck_db":-12,"duck_pad":0.25} -> ok
+
+$ rein render project.json -o mixed.mp4
+ducking: 1 speech windows from the transcript
+rendered mixed.mp4
+```
+
+`duck_db` is the dB the bed gives up while someone talks; `duck_pad` is the seconds of breathing room around each span so the level never pumps between two words. The spans are not stored anywhere: they are the indexed sentences of the video clips, mapped through each clip's source bounds and speed, so a trim, a move or a 2x speed-up retimes the duck with no further edits. One `volume=...:enable='between(t,...)'` filter does the work, so the command still shows exactly where the music steps back. Ask for a duck before `rein index` and the tool refuses with `NO_SPEECH_TO_DUCK` rather than promising silence you will not get.
+
+### Dead air
+
+Indexed pauses are cuts waiting to happen. `rein tighten` — and the `cut_silences` tool the agent calls — drops every pause longer than `--min-gap` out of one clip or a whole track, keeping `--pad` seconds of breathing room on each side:
+
+```
+$ rein tighten project.json --track v1
+c1: 10 segments left, cut 6.900s from [0.600-1.300s 1.800-2.500s ... 11.400-12.000s]
+cut 6.9 s of dead air from 1 clip on v1
+timeline: 11 clips, duration 5.100s
+```
+
+Each pause becomes a cut and each surviving span a sub-clip that carries the parent's media, speed and fades, with every fade clamped to the span it now lives in. A bound that never moved keeps its anchor, so `"media.start"` survives a tighten that only trims the tail; a clip whose whole span is pause simply disappears. Every splice sits inside a pause by construction — the default pad keeps a tenth of a second of that quiet on both sides — so a cut never lands in the middle of a word and needs no de-click ramp.
+
+The whole thing is written as one `replace_clips` op — the track's clip list swapped in a single validated edit — so a tighten that turns one clip into ten is still one entry in the history and one `rein undo`:
+
+```
+$ rein log project.json -n 1
+#9  2026-10-28T16:06:53+00:00  human  replace_clips cut 6.9 s of dead air from 1 clip on v1
+
+$ rein undo project.json
+undid #9 replace_clips (human) cut 6.9 s of dead air from 1 clip on v1
+timeline: 2 clips, duration 12.000s
+```
+
+Records may carry a `note`: one line describing the edit in words. `rein log`, `rein undo` and the preview's History feed show it instead of an argument blob, and an undo notes what it undid.
+
+Pauses come from the index, so without one the command refuses with `INDEX_MISSING` rather than quietly doing nothing — and when the index holds nothing long enough, it says so and writes no edit:
+
+```
+$ rein tighten project.json --track v1
+nothing cut: no indexed pause of at least 0.4s falls inside track 'v1' — see `get_silences`, or lower min_gap
+```
+
+*Cut pauses* in the preview toolbar does the same for the selected clip, or for the whole picture track when nothing is selected.
+
+### Beats
+
+`rein index` fits a tempo to every media file and stores the grid, which gives rhythm cut points the agent can name:
+
+```
+$ rein digest project.json | jq '.media[0] | {beats, bpm}'
+{
+  "beats": 2670,
+  "bpm": 128.71
+}
+
+$ rein agent project.json "cut between the two shots on the beat" --auto
+[3] trim_head {"track":"v1","clip_id":"c2","source_in":"beat:a:388.start", ...} -> ok
+```
+
+`get_beats` returns the grid with its tempo, beat length and confidence; `beat:a:388.start` resolves to that beat's frame. The preview draws the grid as hairline ticks inside each clip, so a rhythm cut is visible before it is rendered.
+
+### Captions
+
+`rein captions` writes SRT cues from the indexed sentences; `rein render --captions` muxes the same cues as a soft `mov_text` subtitle track, and VTT/JSON are one function away in `captions.py`. Cues are clipped to each clip's source range and remapped to timeline time, so a trimmed or sped-up clip still gets exactly the words it shows.
+
+```
+$ rein captions project.json
+2 cues -> .rein/captions.srt
+$ rein render project.json --captions -o captioned.mp4
+captions: 2 cues -> .rein/captions.srt
+```
+
 ## Editing loop
 
 `rein agent` runs an OpenAI-compatible model (`deepseek-v4.1-flash` on TokenHarbor by default) against the timeline tools:
 
-- **Read:** `get_timeline`, `get_digest`, `search_transcript`, `get_context`, `get_shots`, `get_silences`, `view_frames`
-- **Edit:** `add_clip`, `trim_clip`, `move_clip`, `remove_clip`, `set_audio`, `set_marker`, `remove_marker`, `undo`
+- **Read:** `get_timeline`, `get_digest`, `search_transcript`, `get_context`, `get_shots`, `get_silences`, `get_beats`, `get_comments`, `view_frames`
+- **Edit:** `add_clip`, `trim_clip`, `trim_head`, `move_clip`, `remove_clip`, `set_speed`, `set_audio`, `set_fade`, `set_duck`, `cut_silences`, `set_marker`, `remove_marker`, `add_comment`, `resolve_comment`, `undo`
 - **Finish:** `finish`
 
-The system prompt forbids invented timestamps and requires reading the material first. Cut points come from word and shot addresses; the model proposes, rein resolves.
+The system prompt forbids invented timestamps and requires reading the material first. Cut points come from word, shot and beat addresses; the model proposes, rein resolves.
+
+TokenHarbor's free tier works with a zero balance: `REIN_MODEL=deepseek-v4.1-flash:free` or `--model deepseek-v4.1-flash:free`.
 
 Every edit is validated before `project.json` is touched. If an edit fails, nothing is written and the model gets the issue code and hint. With approval on (default in a terminal), each edit is shown before it applies: `y`es, `n`o, `a`ll, `q`uit. `--auto` applies everything; a non-interactive session must pass `--auto`.
 
@@ -143,7 +247,7 @@ $ rein agent edit/project.json "cut the pricing answer to its two best sentences
 
 ## Edit history
 
-`.rein/ops.jsonl` is an append-only log. Each record holds `seq`, timestamp, author (`agent`/`human`), the op, its arguments, and its inverse:
+`.rein/ops.jsonl` is an append-only log. Each record holds `seq`, timestamp, author (`agent`/`human`), the op, its arguments, its inverse, and — when the edit was big enough to need a sentence — a `note`:
 
 ```json
 {"seq": 4, "ts": "...", "author": "agent", "op": "trim_clip",
@@ -152,13 +256,27 @@ $ rein agent edit/project.json "cut the pricing answer to its two best sentences
              "source_in": "media.start", "source_out": "2.5s"}}}
 ```
 
-`rein undo` applies the last record's inverse and appends that as a new record — undo is itself an edit, so history stays linear and attributable. `rein log` shows recent edits.
+```json
+{"seq": 9, "ts": "...", "author": "human", "op": "replace_clips",
+ "args": {"track": "v1", "clips": ["..."]},
+ "inverse": {"op": "replace_clips", "args": {"track": "v1", "clips": ["..."]}},
+ "note": "cut 6.9 s of dead air from 1 clip on v1"}
+```
+
+`rein undo` applies the last record's inverse and appends that as a new record — undo is itself an edit, so history stays linear and attributable. A note carries over as `undid <note>`, so the log reads as sentences rather than argument dumps. `rein log` shows recent edits. Review notes are not ops: `.rein/comments.json` is a separate, human-curated file, so resolving a note never appears in undo history.
 
 ## Preview
 
-`rein preview` serves a read-only dashboard on `127.0.0.1:8765` (override with `--host/--port`). It shows the resolved timeline, markers, validation issues, recent edits, and a 360p proxy video. When `project.json` changes — from the agent, the CLI, or you — the server re-renders in the background and the page swaps in the new cut. The preview is a viewer in v0.3; direct editing from the page is the next step.
+`rein preview` serves a dashboard on `127.0.0.1:8765` (override with `--host/--port`). It shows the resolved timeline, markers, validation issues, recent edits, and a 360p proxy video. When `project.json` changes — from the agent, the CLI, or the page itself — the server re-renders in the background and the page swaps in the new cut.
 
-![Preview dashboard: proxy video, readiness badge, timeline table, markers, and recent edits](docs/preview.png)
+The page is also an editor. Click a clip (timeline or table) to open the inspector, drag a clip body to move it, drag an edge to trim it; use the inspector for exact in/out/start values, speed, audio gain, fade in/out and, on a music clip, duck depth and padding. Fade ramps and the shaded duck windows draw on the clip bars. There is a Remove button for the selected clip, a *Cut pauses* button that tightens the selected clip — or the whole picture track when nothing is selected — through `/api/cut`, and an Undo button for the last edit. Edits post as JSON to `/api/edit`, `/api/cut` and `/api/undo` and go through the same validated `EditSession` as every other author, recorded as `human` in the op log. Refused edits leave the project untouched and surface the issue code and message in the page. The server only accepts same-origin JSON requests.
+
+Two more panels live on the same surface:
+
+- **Agent.** Type an instruction and press *Run agent*; the loop runs in a thread on the server and each proposed edit waits in the panel for `Apply`, `Decline` or `Apply all`. Decisions post to `/api/agent/decision`. The run is the same `AgentRun` the CLI uses, so its edits land in the op log authored `agent`.
+- **Notes.** A review note is pinned to the current playhead and stored in `.rein/comments.json`. Notes are readable by the agent through `get_comments` and writable through `add_comment` / `resolve_comment`, so "fix what I flagged at 12s" works from either side. Resolving is a state change, not a delete — the note stays as history.
+
+![Preview dashboard: proxy video, readiness badge, mini-timeline with beat ticks and a duck band, clip table, inspector with speed, gain and duck fields, agent and notes panels](docs/preview.png)
 
 ## MCP
 
@@ -179,9 +297,14 @@ $ rein agent edit/project.json "cut the pricing answer to its two best sentences
 
 ## Generated files
 
+Everything under `.rein/` is gitignored; the directory is disposable except `ops.jsonl` and `comments.json`, which are the only record of how the edit was made.
+
 ```
-.rein/index.sqlite     transcript, shots, silences, chapters, FTS (gitignored)
+.rein/index.sqlite     transcript, shots, silences, chapters, beats, FTS
+.rein/frames/          2 fps JPEG cache per media
 .rein/ops.jsonl        append-only edit history
+.rein/comments.json    review notes, shared with the agent
+.rein/captions.srt     cues from the last `rein captions` / `render --captions`
 .rein/preview/         proxy render + poster
 ```
 
@@ -190,9 +313,12 @@ $ rein agent edit/project.json "cut the pricing answer to its two best sentences
 - [x] v1 — timeline schema, resolver, validator, FFmpeg renderer, CLI
 - [x] v0.2 — media index: transcript, shots, silences, chapters, filmstrips
 - [x] v0.3 — source anchors, op log + undo, agent loop, live preview, MCP
-- [ ] v0.4 — shared editing surface: human edits in the preview, change attribution, comments
-- [ ] beat grid + beat-synced cuts; Remotion composition layer for procedural animation
-- [ ] captions, speed changes, transitions, multi-track video
+- [x] v0.4 — shared editing surface: human edits in the preview, change attribution
+- [x] v0.5 — captions, per-clip speed, beat grid with `beat:` anchors, review notes, agent runs from the preview
+- [x] v0.6 — clip fades (dip to black), music ducking driven by the transcript
+- [x] v0.7 — dead-air tightening: `cut_silences` / `rein tighten`, one undoable `replace_clips` per track, edits described in words in the op log
+- [ ] cross-dissolves and wipes (need handle frames and overlap modeling); multi-track video compositing
+- [ ] Remotion composition layer for procedural animation
 - [ ] macOS app shell (Tauri + React embedding Remotion Player)
 
-Known gaps: v0.3 supports one video track and one music track; the preview does not edit; index quality on messy real-world audio is only tested on synthetic speech so far; the agent loop has been verified against a scripted client, not yet a live model call from this repo.
+Known gaps: one video track and at most one additional audio track; index quality on messy real-world audio is only tested on synthetic speech; captions are burned as a soft subtitle track rather than styled overlays, because the local ffmpeg has no libass; beat detection is tuned on synthetic clicks and music, and a speech-only file yields a weak grid (check `strength` before cutting on it); ducking is a hard knee on sentence spans — no sidechain look-ahead, no release curve, and a project with no indexed voice has nothing to duck under; tightening cuts indexed pauses only, not filler words, and leaves a jump cut at every splice — which is what a tighten is for, but a smooth one needs handles and cross-dissolves; the agent loop is verified live against TokenHarbor's free `deepseek-v4.1-flash:free` tier on short narrated fixtures, not yet on long real footage.

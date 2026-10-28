@@ -2,34 +2,41 @@
 
 rein exists because a language model should decide *what* the edit is, not compute *when* anything happens. The model reads a compact map of the media and proposes clip-level changes; rein resolves every anchor to integer frames, validates the whole timeline, writes it atomically, and renders it. The model never sees pixels and never writes a timestamp it made up.
 
-This is the v0.3 design. The index that feeds the model is described in [index.md](index.md).
+This is the v0.6 design — the same edit path since v0.3, with speed, beats, captions, fades, ducking, review notes and a preview-hosted agent on top. The index that feeds the model is described in [index.md](index.md).
 
 ## Layers
 
 ```
 project.json ──► resolver ──► validator ──► renderer (FFmpeg)
-     ▲              ▲             ▲
-     │              └── .rein/index.sqlite (word/shot anchors)
+     ▲              ▲             ▲            ▲
+     │              └── .rein/index.sqlite      └── .rein/captions.srt
+     │                  (word/shot/beat anchors)      (captions.py cues)
      │
   EditSession ◄── timeline tools ◄── agent loop (OpenAI-compatible)
-     │                ▲
-     │                └── MCP stdio (external clients)
+     │                ▲                    ▲
+     │                └── MCP stdio        └── AgentRun (thread in preview)
      ├── .rein/ops.jsonl (append-only history + inverses)
-     └── preview server (localhost dashboard)
+     ├── .rein/comments.json (review notes, readable and writable by the agent)
+     └── preview server (localhost dashboard, editor, notes, agent approvals)
 ```
 
 | Module | Responsibility |
 |---|---|
-| `models.py`, `project.py` | pydantic schema and project loading |
-| `resolver.py`, `source_index.py` | anchors → integer frames |
+| `models.py`, `project.py` | pydantic schema (including clip `speed`, fades, `duck_db`/`duck_pad`) and project loading |
+| `resolver.py`, `source_index.py` | anchors → integer frames, speed → timeline duration |
 | `validator.py` | semantic checks, stable issue codes and hints |
-| `render.py` | EDL → FFmpeg filtergraph |
-| `index/` | transcript, sentences, silences, shots, chapters, frames |
+| `render.py` | EDL → FFmpeg filtergraph, `setpts`/`atempo` for speed, `fade`/`afade`, gated `volume` for ducking, `mov_text` subtitles |
+| `captions.py` | indexed sentences → cues in timeline time, SRT/VTT/JSON |
+| `duck.py` | indexed sentences → speech windows in timeline time, padded and merged per music clip |
+| `cuts.py` | indexed silences → kept/dropped source spans per clip, and the pause rows behind them |
+| `indexer.py` | transcript, sentences, silences, shots, chapters, beats, frames |
 | `ops.py` | pure timeline mutations and their inverses |
 | `session.py` | validate-before-write edits, op log, undo |
-| `timeline_tools.py` | tool surface for the model (reads + edits) |
+| `comments.py` | `.rein/comments.json` notes with resolve state |
+| `tools.py`, `timeline_tools.py` | read tools and the tool surface for the model (reads + edits) |
 | `agent.py` | chat-completions loop and prompt contract |
-| `preview.py` | read-only localhost dashboard and proxy renderer |
+| `agent_run.py` | the same loop hosted in a thread, with queued approvals |
+| `preview.py` | localhost dashboard: proxy render, beat overlay, editing UI, notes, agent |
 | `mcp_server.py` | JSON-RPC tools over stdio |
 
 ## Invariants
@@ -37,11 +44,12 @@ project.json ──► resolver ──► validator ──► renderer (FFmpeg)
 1. **Integer frames.** All timeline math happens in frames at the project fps. Seconds exist only at the edges (parsing, rendering).
 2. **The model selects, the harness computes.** Tool arguments are anchors — names from the index, not numbers the model invented.
 3. **Validate before write.** An edit is applied to a copy, schema-checked, and fully validated. If anything fails, `project.json` is untouched.
-4. **The log is the history.** `project.json` is current state; `.rein/ops.jsonl` is append-only. Every record carries the forward op, its exact inverse, author, and sequence number.
+4. **The log is the history.** `project.json` is current state; `.rein/ops.jsonl` is append-only. Every record carries the forward op, its exact inverse, author, sequence number, and optionally a one-line `note` that describes the edit for a human.
 5. **Undo is an edit.** Undo applies the last inverse and appends that as a new record. History stays linear and attributable; nothing is rewritten.
 6. **Approval after validation.** A human is asked only about edits that would actually succeed, so a decline always means a real editorial choice, not a typo.
 7. **No silent overwrites.** Every apply re-reads `project.json` and the log first, so concurrent edits from another author are seen rather than clobbered.
 8. **The model never retries a decline.** `DECLINED` is a decision, not an error to work around.
+9. **Source time is media time.** `source_in`/`source_out` always address the footage; `speed` changes how long that range occupies the timeline, never where the cut lands. Captions, the preview's beat overlay and the inspector's in/out fields all divide or multiply by the same factor, so a 2x clip shows the same source range and the same words as its 1x version.
 
 ## Anchors
 
@@ -56,9 +64,10 @@ Anchors appear in `timeline_start`, `source_in`, and `source_out`.
 | `"auto"` | right after the previous clip | timeline positions |
 | `"word:a:342.start"`, `"word:a:342.end"` | word time from the index | source bounds only |
 | `"shot:a:12.start"`, `"shot:a:12.end"` | shot boundary from the index | source bounds only |
+| `"beat:a:12.start"`, `"beat:a:12.end"` | beat of the media's tempo grid | source bounds only |
 | `+0.5s`, `-2f`, `+100ms` | offset suffix | any anchor |
 
-Source anchors are media-qualified: `word:a:342.start` is only valid inside a clip whose `media` is `a`. Using one in a timeline position is `SOURCE_ANCHOR_POSITION`; a mismatch is `SOURCE_ANCHOR_MEDIA`; no index is `ANCHOR_NO_INDEX`; a missing address is `UNKNOWN_SOURCE_ADDRESS` or `INDEX_NO_MEDIA`.
+Source anchors are media-qualified: `word:a:342.start` is only valid inside a clip whose `media` is `a`. Using one in a timeline position is `SOURCE_ANCHOR_POSITION`; a mismatch is `SOURCE_ANCHOR_MEDIA`; no index is `ANCHOR_NO_INDEX`; a missing address is `UNKNOWN_SOURCE_ADDRESS` or `INDEX_NO_MEDIA`. Markers reject all source anchors (`MARKER_REF`) because they are timeline objects.
 
 ## Edit path
 
@@ -71,10 +80,12 @@ tool call ─► ToolBox.call ─► EditSession.apply
                               ├─ validate timeline (probe media)
                               ├─ approve? (human, optional)
                               ├─ atomic replace project.json
-                              └─ append {seq, ts, author, op, args, inverse}
+                              └─ append {seq, ts, author, op, args, inverse, note?}
 ```
 
-Ops are small and composable: `add_clip`, `remove_clip`, `trim_clip`, `move_clip`, `set_audio`, `set_markers`. `ops.py` knows nothing about files or people; `session.py` adds freshness, validation, approval, persistence, and attribution.
+Ops are small and composable: `add_clip`, `remove_clip`, `trim_clip`, `trim_head`, `move_clip`, `set_speed`, `set_audio`, `set_fade`, `set_duck`, `set_markers`, `replace_clips`. `ops.py` knows nothing about files or people; `session.py` adds freshness, validation, approval, persistence, and attribution. Each inverse is computed from the document *before* the forward op runs, so undo restores the exact previous bounds — including a `set_speed` that changes every downstream duration.
+
+`replace_clips` is the one op that rewrites a whole track at once, and `cut_silences` is its only caller so far: a tighten that splits one clip into ten sub-clips is a single record, a single approval and a single undo rather than ten of each. An empty clips list is valid (a clip that is nothing but pause disappears), and the inverse carries the list the track held before. Because a bulk edit's arguments are no longer a readable sentence, `EditSession.apply` takes a `note` — one line of prose that `rein log`, `rein undo` and the preview's History feed show instead of the argument blob. Notes are descriptive, never load-bearing: undo replays the inverse, and an undo of a noted edit records `undid <note>`.
 
 Failure shape:
 
@@ -92,15 +103,21 @@ Reads (delegate to the index and timeline; no side effects):
 
 | Tool | Returns |
 |---|---|
-| `get_timeline` | tracks, clips, resolved start/end, source bounds, anchors, markers, duration |
-| `get_digest` | chapters and counts for indexed media |
+| `get_timeline` | tracks, clips, resolved start/end, source bounds, speed, anchors, markers, duration |
+| `get_digest` | chapters, beat counts and tempo, fillers and silence counts per media |
 | `search_transcript` | word matches with addresses |
 | `get_context` | sentence and neighbours around a word address |
 | `get_shots` | shot spans and shot addresses |
-| `get_silences` | silences, longest first |
+| `get_silences` | silences, longest first — and the pause list `cut_silences` will act on |
+| `get_beats` | beat grid: tempo, beat length, confidence, and up to `limit` beat addresses |
+| `get_comments` | open and resolved review notes with the time they were pinned at |
 | `view_frames` | filmstrip image path around a timestamp |
 
-Edits (all go through `EditSession.apply`): `add_clip`, `trim_clip`, `move_clip`, `remove_clip`, `set_audio`, `set_marker`, `remove_marker`, `undo`. `finish` ends the session.
+Edits (all go through `EditSession.apply`): `add_clip`, `trim_clip`, `trim_head`, `move_clip`, `remove_clip`, `set_speed`, `set_audio`, `set_fade`, `set_duck`, `cut_silences`, `set_marker`, `remove_marker`, `undo`. Note tools (`add_comment`, `resolve_comment`) write `.rein/comments.json` instead of the op log — a note is review state, not a timeline mutation, so it must not appear in undo. `finish` ends the session.
+
+`add_clip` also accepts `speed`, and every read tool that returns a clip returns its speed and fades, so the model can reason about duration changes before it proposes them. `set_audio` is gain-only and audio-only; `set_fade` sets `fade_in`/`fade_out` in seconds on any clip kind; `set_duck` sets `duck_db`/`duck_pad` on an audio clip and refuses up front when the project has no indexed speech to duck under (`NO_SPEECH_TO_DUCK`) — a silent promise is worse than an error, because the render would simply ignore the field.
+
+`cut_silences` is the one edit that reads the index and writes the timeline: it takes indexed pauses of at least `min_gap`, keeps `pad` seconds around each, and replaces the track's clips with the speech that survives. It takes a track and an optional `clip_id`, and returns the per-clip report (segments left, spans removed, seconds removed) plus the note that goes in the log. A track with no indexed pause long enough is not an error and not an edit: it returns `nothing cut: ...` with a hint to check `get_silences` or lower `min_gap`, and writes no record — reporting success for an edit that changed nothing would teach the model that tightening is idempotent in a way that costs nothing to check.
 
 The same schemas feed OpenAI tool calling and MCP. `tool_schemas(include_edits=False)` is the read-only surface exposed by `rein mcp --read-only`.
 
@@ -113,7 +130,9 @@ The same schemas feed OpenAI tool calling and MCP. `tool_schemas(include_edits=F
 3. Execute each tool call through `ToolBox`; append the assistant message and one `tool` message per call with the JSON result.
 4. Repeat until `finish`, a text-only reply, an error, or `max_steps`.
 
-The system prompt states: never invent timestamps or ids; read before editing; prefer word/shot anchors; one small edit per call; use error codes and hints to correct; do not retry declined edits; call `finish` with a summary.
+The system prompt states: never invent timestamps or ids; read before editing; prefer word/shot/beat anchors; one small edit per call; use error codes and hints to correct; remove dead air with one `cut_silences` instead of trimming pause by pause; do not retry declined edits; call `finish` with a summary.
+
+`AgentRun` hosts the identical loop in a thread for the preview server. It forwards events (tool calls, results, refusals, errors) into a snapshot the page polls, and its approval callback blocks on a queue the page feeds through `/api/agent/decision` — `y` (apply), `n` (decline), `a` (apply all) or `stop`, the same vocabulary as the CLI prompt. A decision for nothing (`NO_APPROVAL`) and an unknown decision (`BAD_ARGS`) are refused without touching the run. Nothing about the loop is preview-specific: same tools, same session, same op log, same attribution.
 
 Loop-level errors: `NO_API_KEY`, `API_UNREACHABLE`, `API_ERROR` (HTTP status and first 500 bytes), `API_BAD_RESPONSE`, `BAD_JSON` (tool arguments did not parse), `EMPTY_RESPONSE`, `STEP_LIMIT`.
 
@@ -121,13 +140,32 @@ Provider: any OpenAI-compatible chat-completions endpoint. Defaults are TokenHar
 
 Approval modes in the CLI: `y` apply, `n` decline (becomes `DECLINED`), `a` apply all remaining, `q` end the session. `--auto` applies everything. Validation still runs in every mode.
 
+## Rendering
+
+One filtergraph per timeline, built deterministically so the same `project.json` always produces the same command. Video clips are trimmed with `trim`/`setpts`, audio with `atrim`/`asetpts`; per-track mixes use `amix`. Speed is applied in the same pass: `setpts=(PTS-STARTPTS)/speed` for the picture and a chain of `atempo` filters for sound, because ffmpeg accepts only 0.5–2.0 per `atempo` stage — 4x becomes two 2.0 stages, 0.25x becomes two 0.5 stages.
+
+`--captions` adds the SRT written by `captions.py` as a second input and maps it to a `mov_text` stream tagged `eng`. Soft subtitles were chosen over burn-in because the local ffmpeg build has no libass, and because a subtitle stream stays editable — a caption fix never forces a re-render of the picture.
+
+Fades are applied inside the clip's own span: `fade=t=in:st=0:d=…` and `fade=t=out:st=<duration-fade_out>:d=…` on the picture, with `afade` over the same seconds on its sound and on the music track. Because the ramp never reaches past the cut, a dip to black is two clips each fading to their own edge — no overlap, so the timeline invariant and the resolver stay untouched. Cross-dissolves would require frames belonging to neither clip, and remain unimplemented.
+
+Ducking is one more gated filter on the music chain: `volume=-12.00dB:enable='between(t,1.750,2.850)+…'`. The windows arrive as `(start, end)` pairs in timeline seconds, derived by `duck.py` from the indexed sentences of the video track and mapped through each clip's source bounds and speed, so they follow a trim, a move or a speed change without being restated anywhere in `project.json`. `duck.py` pads each span before clipping it to the music clip and converts to the clip's own clock, because the chain resets timestamps with `asetpts=PTS-STARTPTS` before `adelay`. A negative `duck_db` with no windows is simply not rendered — the level stays where the gain put it.
+
 ## Preview
 
-`rein preview` is a stdlib `ThreadingHTTPServer` on localhost. The page polls `/api/state` at 1.5 s. The state includes resolved timeline, errors, warnings, the last ten edits, and preview status.
+`rein preview` is a stdlib `ThreadingHTTPServer` on localhost. The page polls `/api/state` at 1.5 s. The state carries the resolved timeline (with per-clip speed and fades, and `duck_db`/`duck_pad` on audio clips), errors, warnings, the last ten edits with their notes, the beat grids of indexed media, the speech windows the last proxy render ducked under, review notes, the agent run snapshot, and preview status. A record with a note headlines it in the History feed ("Cut 6.9 s of dead air from 1 clip on v1") and falls back to a generated phrase like "Rewrote v1 · 10 clips" when there is none.
 
 A background renderer rebuilds a 360p proxy when the project signature `(mtime_ns, size)` changes. Renders go to a temp file and are moved into place, so readers never see a partial MP4. The route supports `Range`/206 for seeking, and a poster JPEG extracted at 0.2 s avoids a blank first paint. Status is one of `idle`, `rendering`, `ready`, `error`, `invalid`; invalid projects report validator issues instead of a video.
 
-Preview renders are disposable: `.rein/preview/` can be deleted at any time. v0.3 is read-only by design; edits from the page arrive in v0.4 with the same `EditSession` underneath.
+Preview renders are disposable: `.rein/preview/` can be deleted at any time.
+
+The page is also an editing surface. Selecting a clip in the timeline or the table opens an inspector; dragging a clip moves it, dragging its edges trims it; the inspector carries exact in/out/start, speed, and — for audio — gain, or fades for either kind. Edits post to `/api/edit` (and `/api/undo`) as JSON and apply through the same `EditSession` as the CLI and the agent, authored `human`, so they land in the op log, undo, and re-render exactly like agent edits. *Cut pauses* beside the Timeline heading posts the selected clip — or the whole picture track when nothing is selected — to `/api/cut`, which runs `cut_silences` server-side and flashes its note; a track with nothing long enough to cut flashes the refusal instead of editing. The server rejects non-JSON bodies (`415`), cross-origin requests (`403`, Origin must match Host), malformed bodies (`400`), and refused edits (`409` with the validator issue) — a `FADE_TOO_LONG` refusal leaves the project byte-identical.
+
+Because timeline and source time diverge once speed is not 1, the UI does the same arithmetic as the resolver. Head drags and In-field edits convert a source-time delta into a timeline delta by dividing by speed, and the timeline duration shown in the ruler is the resolved duration, not the source span. Beat grids are drawn as hairline ticks inside each clip at `(beat - source_in) / speed` — positions in source time mapped to the timeline they now occupy, so a tick landing on a clip edge is a real rhythm cut. Fades draw as a short brightness ramp on the edge they belong to, sized in timeline seconds, so the ramp length matches what the render will produce. Duck windows draw as shaded bands across the music lane — the same padded spans the render gates its volume with, so what the page shows is what the mix does.
+
+Two more surfaces share the same gateway:
+
+- **Agent** (`/api/agent`, `/api/agent/decision`): starts an `AgentRun` on the project and relays queued approvals; the panel shows the event log, the pending edit with its arguments, and Apply/Decline/Apply all/Stop.
+- **Notes** (`/api/comment`, `/api/comment/resolve`): pins a comment at the current playhead. Notes are read by the agent through `get_comments` and written through `add_comment`/`resolve_comment`, and they live in `.rein/comments.json`, outside the op log.
 
 ## MCP
 
@@ -135,8 +173,14 @@ Preview renders are disposable: `.rein/preview/` can be deleted at any time. v0.
 
 ## Gaps
 
-- The agent loop has been tested against a scripted client, not a live TokenHarbor call from this repo (no key in the dev environment).
-- One video track and at most one additional audio track.
-- The op log has no compaction or file lock; it assumes one writer at a time. Last-writer freshness is checked per edit, not per session.
+- The agent has been run live against TokenHarbor's free `deepseek-v4.1-flash:free` tier on a short narrated fixture; behaviour on long, messy real footage is still untested.
+- One video track and at most one additional audio track. Fades ramp inside a single clip; cross-dissolves, wipes and multi-track compositing are not implemented — they need frames that belong to neither clip, which the current no-overlap invariant cannot express.
+- The op log has no compaction. Edits are serialized with a POSIX `flock` on `.rein/ops.lock`, which assumes a local filesystem (not NFS/SMB).
+- Tightening cuts indexed pauses only. Filler words ("um", "uh") are already flagged `is_filler` in the index, but no tool acts on them; the same `speech_segments` maths would cut a word range instead of a silence range.
 - Proxy preview re-renders the whole timeline; no incremental rendering.
-- Captions, speed changes, transitions, beat grids, and Remotion compositions are not implemented.
+- `AgentRun` holds one run per server. Two browsers on the same preview can both see the pending edit, but only the first decision is used; a second is refused with `NO_APPROVAL`.
+- Beat detection is a solo autocorrelation estimator: nothing corrects octave errors (a 60 bpm grid on a 120 bpm track is possible), and `strength` is the only confidence signal the agent gets. Speech yields weak, unreliable grids — read `strength` before cutting on beats.
+- Captions are one style, one track, sentence-level. No word-by-word karaoke, no styling, no per-cue override in the project schema.
+- Speed has no pitch preservation. `atempo` keeps tempo and stretches pitch bands; long dialogue at 2x+ sounds synthetic.
+- Ducking is a hard knee on sentence spans: no look-ahead, no release curve, no per-band sidechain. Sentence boundaries are also coarser than breaths, so a bed can come back up mid-thought. It needs the transcript — with no index there is nothing to duck under, which is why `set_duck` refuses instead of writing a field the render would ignore.
+- Review notes are plain text at a timecode. No attachment, no per-note region, no thread.

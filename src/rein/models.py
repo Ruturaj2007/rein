@@ -38,6 +38,9 @@ class VideoClip(BaseModel):
     source_in: str = "media.start"
     source_out: str = "media.end"
     timeline_start: str = "auto"
+    speed: float = Field(default=1.0, ge=0.25, le=8.0)
+    fade_in: float = Field(default=0.0, ge=0.0)
+    fade_out: float = Field(default=0.0, ge=0.0)
 
     @field_validator("id")
     @classmethod
@@ -54,9 +57,12 @@ class AudioClip(BaseModel):
     source_in: str = "media.start"
     source_out: str = "media.end"
     timeline_start: str = "0s"
+    speed: float = Field(default=1.0, ge=0.25, le=8.0)
     gain_db: float = -12.0
-    fade_in: float = 0.0
-    fade_out: float = 0.0
+    fade_in: float = Field(default=0.0, ge=0.0)
+    fade_out: float = Field(default=0.0, ge=0.0)
+    duck_db: float = Field(default=0.0, ge=-40.0, le=0.0)
+    duck_pad: float = Field(default=0.25, ge=0.0, le=2.0)
 
     @field_validator("id")
     @classmethod

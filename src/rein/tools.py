@@ -128,6 +128,12 @@ def get_overview(project_path: str | Path) -> dict:
             shots = conn.execute(
                 "SELECT COUNT(*) AS n FROM shots WHERE media_id = ?", (media.id,)
             ).fetchone()["n"]
+            beats = conn.execute(
+                "SELECT COUNT(*) AS n FROM beats WHERE media_id = ?", (media.id,)
+            ).fetchone()["n"]
+            beat_grid = conn.execute(
+                "SELECT bpm, strength FROM beat_grid WHERE media_id = ?", (media.id,)
+            ).fetchone()
             chapters = [
                 {
                     "id": f"{media.id}:ch:{row['idx']}",
@@ -160,6 +166,8 @@ def get_overview(project_path: str | Path) -> dict:
                     "fillers": fillers,
                     "silences_over_2s": silences,
                     "shots": shots,
+                    "beats": beats,
+                    "bpm": None if beat_grid is None else round(float(beat_grid["bpm"]), 2),
                     "speakers": speakers,
                     "chapters": chapters,
                 }
@@ -168,7 +176,6 @@ def get_overview(project_path: str | Path) -> dict:
         if not media_entries:
             notes.append("index is empty; run `rein index`")
 
-        notes.append("captions disabled")
         notes.append(f"{len(media_entries)} media file{'s' if len(media_entries) != 1 else ''}")
         if duration_s is None and media_entries:
             duration_s = max(entry["duration_s"] for entry in media_entries)
@@ -494,6 +501,67 @@ def get_silences(
         return payload
 
 
+def get_beats(
+    project_path: str | Path,
+    media: str | None = None,
+    start_s: float | None = None,
+    end_s: float | None = None,
+    limit: int = 60,
+) -> dict:
+    """List a source media's beat grid. Beat addresses are valid source cut points."""
+    limit = max(1, min(int(limit), 200))
+    start_ms = int(round(float(start_s) * 1000)) if start_s is not None else None
+    end_ms = int(round(float(end_s) * 1000)) if end_s is not None else None
+    if start_ms is not None and end_ms is not None and start_ms >= end_ms:
+        raise ToolError("BAD_ARGS", "start_s must be before end_s")
+    with _open(project_path) as (_project, conn, _base):
+        if media is not None:
+            _require_media(conn, media)
+        sql = (
+            "SELECT b.media_id, b.idx, b.time_ms, g.bpm, g.strength FROM beats b "
+            "JOIN beat_grid g ON g.media_id = b.media_id WHERE 1=1"
+        )
+        params: list[object] = []
+        if media is not None:
+            sql += " AND b.media_id = ?"
+            params.append(media)
+        if start_ms is not None:
+            sql += " AND b.time_ms >= ?"
+            params.append(start_ms)
+        if end_ms is not None:
+            sql += " AND b.time_ms <= ?"
+            params.append(end_ms)
+        sql += " ORDER BY b.media_id, b.idx LIMIT ?"
+        params.append(limit + 1)
+        rows = list(conn.execute(sql, params))
+        truncated = len(rows) > limit
+        rows = rows[:limit]
+        grids = {}
+        for row in rows:
+            grids[row["media_id"]] = {
+                "bpm": row["bpm"],
+                "strength": row["strength"],
+                "beat_s": round(60 / row["bpm"], 3) if row["bpm"] else None,
+            }
+        results = [
+            {
+                "id": f"{row['media_id']}:beat:{row['idx']}",
+                "address": f"beat:{row['media_id']}:{row['idx']}.start",
+                "time_s": _s(row["time_ms"]),
+                "media": row["media_id"],
+            }
+            for row in rows
+        ]
+        payload: dict = {"results": results, "truncated": truncated}
+        if grids:
+            payload["grids"] = grids
+        if truncated:
+            payload["hint"] = "narrow with media/start_s/end_s or raise limit"
+        elif not results:
+            payload["hint"] = "re-run `rein index --force` to detect beat grids"
+        return payload
+
+
 def view_frames(
     project_path: str | Path,
     media: str,
@@ -567,5 +635,6 @@ __all__ = [
     "get_context",
     "get_shots",
     "get_silences",
+    "get_beats",
     "view_frames",
 ]

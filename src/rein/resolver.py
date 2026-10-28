@@ -44,9 +44,12 @@ class ResolvedClip:
     duration: int
     source_in: int
     source_out: int
+    speed: float = 1.0
     gain_db: float = 0.0
     fade_in: float = 0.0
     fade_out: float = 0.0
+    duck_db: float = 0.0
+    duck_pad: float = 0.0
 
     @property
     def timeline_end(self) -> int:
@@ -296,7 +299,15 @@ def resolve(
                         f"source_in ({format_time(source_in, fps)})",
                     )
 
-                duration = source_out - source_in
+                speed = float(getattr(clip, "speed", 1.0))
+                duration = int(round((source_out - source_in) / speed))
+                if duration < 1:
+                    raise ResolveError(
+                        "ZERO_DURATION",
+                        path,
+                        f"clip {clip.id!r} is shorter than one timeline frame at {speed}x",
+                        "use a slower speed or a longer source range",
+                    )
                 resolved_by_track[track.id].append(
                     ResolvedClip(
                         clip_id=clip.id,
@@ -308,9 +319,12 @@ def resolve(
                         duration=duration,
                         source_in=source_in,
                         source_out=source_out,
+                        speed=speed,
                         gain_db=float(getattr(clip, "gain_db", 0.0)),
                         fade_in=float(getattr(clip, "fade_in", 0.0)),
                         fade_out=float(getattr(clip, "fade_out", 0.0)),
+                        duck_db=float(getattr(clip, "duck_db", 0.0)),
+                        duck_pad=float(getattr(clip, "duck_pad", 0.0)),
                     )
                 )
                 clip_ranges[clip.id] = (start, start + duration)

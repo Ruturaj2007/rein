@@ -18,7 +18,7 @@ from .media import MediaError, probe
 from .project import load_project
 
 INDEX_DIR = ".rein"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 DEFAULT_MODEL = "small.en"
 FILLER_RE = re.compile(r"(u+m+|u+h+|u+h*m+|e+r+m*|h+m+|m+)")
@@ -95,6 +95,20 @@ CREATE TABLE chapters (
 );
 CREATE INDEX idx_chapters_media ON chapters(media_id, idx);
 
+CREATE TABLE beat_grid (
+  media_id TEXT PRIMARY KEY,
+  bpm REAL NOT NULL,
+  strength REAL NOT NULL
+);
+
+CREATE TABLE beats (
+  media_id TEXT NOT NULL,
+  idx INTEGER NOT NULL,
+  time_ms INTEGER NOT NULL,
+  PRIMARY KEY (media_id, idx)
+);
+CREATE INDEX idx_beats_media ON beats(media_id, time_ms);
+
 CREATE VIRTUAL TABLE transcript_fts USING fts5(
   media_id UNINDEXED, sent_id UNINDEXED, text, tokenize = 'porter unicode61'
 );
@@ -104,7 +118,7 @@ CREATE VIRTUAL TABLE shots_fts USING fts5(
 );
 """
 
-_MEDIA_TABLES = ("words", "sentences", "shots", "silences", "chapters")
+_MEDIA_TABLES = ("words", "sentences", "shots", "silences", "chapters", "beats", "beat_grid")
 
 _MODEL_CACHE: dict[tuple[str, str, str], object] = {}
 
@@ -148,6 +162,26 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
                 version = None
     if version == SCHEMA_VERSION:
         return
+    if version == 1:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS beat_grid (
+              media_id TEXT PRIMARY KEY,
+              bpm REAL NOT NULL,
+              strength REAL NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS beats (
+              media_id TEXT NOT NULL,
+              idx INTEGER NOT NULL,
+              time_ms INTEGER NOT NULL,
+              PRIMARY KEY (media_id, idx)
+            );
+            CREATE INDEX IF NOT EXISTS idx_beats_media ON beats(media_id, time_ms);
+            UPDATE meta SET value = '2' WHERE key = 'schema_version';
+            """
+        )
+        conn.commit()
+        return
     for table in (
         "transcript_fts",
         "shots_fts",
@@ -156,6 +190,8 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
         "shots",
         "sentences",
         "words",
+        "beats",
+        "beat_grid",
         "media",
         "meta",
     ):
@@ -196,7 +232,6 @@ def is_filler(norm: str) -> bool:
 def index_project(
     project_path: str | Path,
     force: bool = False,
-    captions: bool = False,
     progress: Progress | None = None,
 ) -> dict:
     """Build or refresh `.rein/index.sqlite` next to the project file.
@@ -233,6 +268,8 @@ def index_project(
                 if _frames_needed(source, media_frames):
                     _emit(progress, f"{media.id}: caching frames")
                     _extract_frames(source, media_frames)
+                _emit(progress, f"{media.id}: checking beat grid")
+                _ensure_beats(conn, media.id, source)
                 skipped.append(media.id)
                 continue
 
@@ -244,6 +281,7 @@ def index_project(
 
             words: list[dict] = []
             silences: list[tuple[int, int]] = []
+            beat_grid: tuple[float, list[int], float] = (0.0, [], 0.0)
             if info.has_audio:
                 with tempfile.TemporaryDirectory(prefix="rein-index-") as tmp:
                     wav = Path(tmp) / "audio.wav"
@@ -251,6 +289,9 @@ def index_project(
                     _extract_audio(source, wav)
                     _emit(progress, f"{media.id}: transcribing {info.duration:.1f}s")
                     words = transcribe_wav(wav)
+                    _emit(progress, f"{media.id}: detecting beats")
+                    samples = _read_wav(wav)
+                    beat_grid = detect_beats(samples, 16000)
                 _emit(progress, f"{media.id}: detecting silences")
                 silences = detect_silences(source, info.duration)
 
@@ -280,6 +321,7 @@ def index_project(
                 shots=shots,
                 silences=silences,
                 chapters=chapters,
+                beat_grid=beat_grid,
             )
             indexed.append(
                 {
@@ -290,6 +332,7 @@ def index_project(
                     "shots": len(shots),
                     "silences": len(silences),
                     "chapters": len(chapters),
+                    "beats": len(beat_grid[1]),
                     "frames": frames,
                 }
             )
@@ -307,7 +350,7 @@ def index_project(
         conn.execute(
             "INSERT INTO meta(key, value) VALUES('options', ?) "
             "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            (json.dumps({"captions": bool(captions), "whisper": model_name()}),),
+            (json.dumps({"whisper": model_name()}),),
         )
         conn.execute(
             "INSERT INTO meta(key, value) VALUES('updated_at', ?) "
@@ -461,6 +504,72 @@ def group_sentences(words: list[dict], pause_ms: int = 600) -> list[dict]:
     return sentences
 
 
+def detect_beats(
+    samples, sample_rate: int, min_bpm: float = 50.0, max_bpm: float = 200.0
+) -> tuple[float, list[int], float]:
+    """Estimate a tempo and beat grid from an onset-strength envelope."""
+    import numpy as np
+
+    duration = len(samples) / float(sample_rate) if sample_rate else 0.0
+    if duration < 0.5:
+        return 120.0, [], 0.0
+
+    hop, frame = 512, 1024
+    frame_count = max(1, len(samples) // hop - 1)
+    usable = min(len(samples) - frame, (frame_count - 1) * hop)
+    if usable < frame:
+        return 120.0, [], 0.0
+    starts = np.arange(max(1, usable // hop), dtype=np.int64) * hop
+    frames = np.stack(
+        [samples[int(start) : int(start) + frame] for start in starts], axis=1
+    )
+    energy = np.sqrt(np.mean(np.square(frames, dtype=np.float64), axis=0))
+    log_energy = np.log(energy + 1e-9)
+    onset = np.maximum(np.diff(log_energy), 0.0)
+    onset = np.convolve(onset, np.ones(3) / 3, mode="same")
+    if np.allclose(onset, 0):
+        return 120.0, [], 0.0
+
+    fps = sample_rate / hop
+    min_lag = max(2, int(fps * 60 / max_bpm))
+    max_lag = min(len(onset) - 1, int(fps * 60 / min_bpm))
+    if max_lag <= min_lag:
+        return 120.0, [], 0.0
+
+    centered = onset - np.mean(onset)
+    padded = 1 << (2 * len(centered) - 1).bit_length()
+    spectrum = np.fft.rfft(centered, n=padded)
+    autocorrelation = np.fft.irfft(spectrum * np.conjugate(spectrum))[: len(onset)]
+    candidate = np.zeros_like(autocorrelation)
+    candidate[min_lag : max_lag + 1] = autocorrelation[min_lag : max_lag + 1]
+    if candidate.max() <= 0:
+        return 120.0, [], 0.0
+    peak = int(np.argmax(candidate))
+    lag_float = float(peak)
+    if min_lag < peak < max_lag:
+        left, middle, right = (
+            float(candidate[peak - 1]),
+            float(candidate[peak]),
+            float(candidate[peak + 1]),
+        )
+        denominator = left - 2 * middle + right
+        if denominator != 0:
+            lag_float = peak - 0.5 * (right - left) / denominator
+        lag_float = max(float(min_lag), min(lag_float, float(max_lag)))
+    bpm = float(fps * 60 / lag_float)
+    strength = float(candidate[peak] / max(autocorrelation[0], 1e-9))
+
+    lag = max(1, int(round(lag_float)))
+    phases = np.arange(lag, dtype=np.float64)
+    indices = np.floor(phases[:, None] + np.arange(len(onset) // lag) * lag_float).astype(int)
+    valid = indices < len(onset)
+    phase_scores = np.where(valid, onset[np.clip(indices, 0, len(onset) - 1)], 0).sum(axis=1)
+    phase = int(np.argmax(phase_scores))
+    beat_frames = np.floor(phase + np.arange(len(onset) // lag) * lag_float)
+    beat_ms = np.round(beat_frames * hop * 1000 / sample_rate).astype(int)
+    return round(bpm, 2), [int(value) for value in beat_ms], round(strength, 3)
+
+
 def detect_silences(source: Path, duration: float) -> list[tuple[int, int]]:
     result = _run_ffmpeg(
         [
@@ -602,6 +711,35 @@ def _delete_media_rows(conn: sqlite3.Connection, media_id: str) -> None:
         )
 
 
+def _ensure_beats(conn, media_id: str, source: Path) -> None:
+    row = conn.execute("SELECT has_audio FROM media WHERE id = ?", (media_id,)).fetchone()
+    if row is None or not row["has_audio"]:
+        return
+    if conn.execute("SELECT 1 FROM beat_grid WHERE media_id = ?", (media_id,)).fetchone():
+        return
+    _emit(None, f"{media_id}: detecting beats")
+    with tempfile.TemporaryDirectory(prefix="rein-beats-") as tmp:
+        wav = Path(tmp) / "audio.wav"
+        _extract_audio(source, wav)
+        beat_grid = detect_beats(_read_wav(wav), 16000)
+    with conn:
+        _write_beats(conn, media_id, beat_grid)
+
+
+def _write_beats(conn, media_id: str, beat_grid: tuple[float, list[int], float]) -> None:
+    bpm, beat_ms, strength = beat_grid
+    conn.execute(
+        "INSERT OR REPLACE INTO beat_grid(media_id, bpm, strength) VALUES(?, ?, ?)",
+        (media_id, bpm, strength),
+    )
+    conn.execute("DELETE FROM beats WHERE media_id = ?", (media_id,))
+    if beat_ms:
+        conn.executemany(
+            "INSERT INTO beats(media_id, idx, time_ms) VALUES(?, ?, ?)",
+            [(media_id, idx, time_ms) for idx, time_ms in enumerate(beat_ms)],
+        )
+
+
 def _write_media(
     conn: sqlite3.Connection,
     *,
@@ -614,6 +752,7 @@ def _write_media(
     shots: list[tuple[int, int]],
     silences: list[tuple[int, int]],
     chapters: list[dict],
+    beat_grid: tuple[float, list[int], float],
 ) -> None:
     with conn:
         _delete_media_rows(conn, media_id)
@@ -684,3 +823,4 @@ def _write_media(
                     for chapter in chapters
                 ],
             )
+        _write_beats(conn, media_id, beat_grid)

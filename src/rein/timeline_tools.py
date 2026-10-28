@@ -14,15 +14,26 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Callable
 
+from .comments import CommentError
+from .comments import add_comment as create_comment
+from .comments import read_comments
+from .comments import set_resolved as resolve_comment_record
+from .cuts import min_keep_frames
+from .cuts import pause_map
+from .cuts import speech_segments
+from .duck import build_windows
 from .media import MediaProbe, probe as default_probe
 from .project import ProjectFileError, load_project
 from .session import EditSession
+from .timecode import format_time
+from .timecode import seconds_to_frames
 from .tools import (
     ToolError,
     get_context,
     get_overview,
     get_shots,
     get_silences,
+    get_beats,
     search_transcript,
     view_frames,
 )
@@ -79,12 +90,14 @@ class ToolBox:
 
     # -- plumbing ----------------------------------------------------------
 
-    def _edit(self, op: str, args: dict[str, Any]) -> dict[str, Any]:
+    def _edit(
+        self, op: str, args: dict[str, Any], *, note: str | None = None
+    ) -> dict[str, Any]:
         if self.session is None:
             raise ToolError(
                 "READ_ONLY", "this tool surface is read-only", "run the agent to make edits"
             )
-        return self.session.apply(op, args)
+        return self.session.apply(op, args, note=note)
 
     def _next_clip_id(self) -> str:
         project = load_project(self.project_path)
@@ -149,12 +162,64 @@ class ToolBox:
             limit=_int(limit, 20),
         )
 
+    def beats(
+        self,
+        media: str | None = None,
+        start_s: float | None = None,
+        end_s: float | None = None,
+        limit: int = 60,
+    ) -> dict[str, Any]:
+        return get_beats(
+            self.project_path,
+            media=media,
+            start_s=_float_or_none(start_s),
+            end_s=_float_or_none(end_s),
+            limit=_int(limit, 60),
+        )
+
     def frames(self, media: str, at_s: float, count: int = 4) -> dict[str, Any]:
         return view_frames(
             self.project_path, media, _float_or_none(at_s) or 0.0, count=_int(count, 4)
         )
 
     # -- edits -------------------------------------------------------------
+
+    def get_comments(self, include_resolved: bool = False) -> dict[str, Any]:
+        return {
+            "ok": True,
+            "comments": read_comments(
+                self.project_path, include_resolved=bool(include_resolved)
+            ),
+        }
+
+    def add_comment(self, at: Any, text: str) -> dict[str, Any]:
+        if self.session is None:
+            raise ToolError(
+                "READ_ONLY", "this tool surface is read-only", "run the agent to make edits"
+            )
+        try:
+            comment = create_comment(
+                self.project_path,
+                float(at),
+                str(text),
+                author=self.session.author,
+            )
+        except CommentError as exc:
+            raise ToolError(exc.code, exc.message) from None
+        return {"ok": True, "comment": comment}
+
+    def resolve_comment(self, id: str, resolved: bool = True) -> dict[str, Any]:
+        if self.session is None:
+            raise ToolError(
+                "READ_ONLY", "this tool surface is read-only", "run the agent to make edits"
+            )
+        try:
+            comment = resolve_comment_record(
+                self.project_path, str(id), bool(resolved), author=self.session.author
+            )
+        except CommentError as exc:
+            raise ToolError(exc.code, exc.message) from None
+        return {"ok": True, "comment": comment}
 
     def add_clip(
         self,
@@ -166,6 +231,9 @@ class ToolBox:
         gain_db: Any = None,
         fade_in: Any = None,
         fade_out: Any = None,
+        speed: Any = None,
+        duck_db: Any = None,
+        duck_pad: Any = None,
     ) -> dict[str, Any]:
         project = load_project(self.project_path)
         entry = next((item for item in project.media if item.id == media), None)
@@ -182,12 +250,15 @@ class ToolBox:
             "source_out": _anchor(source_out, "media.end"),
             "timeline_start": _anchor(timeline_start, "auto"),
         }
+        if speed is not None:
+            clip["speed"] = _float_or_none(speed)
+        for key, value in (("fade_in", fade_in), ("fade_out", fade_out)):
+            if value is not None:
+                clip[key] = _float_or_none(value)
+        if entry.kind == "audio" and gain_db is not None:
+            clip["gain_db"] = _float_or_none(gain_db)
         if entry.kind == "audio":
-            for key, value in (
-                ("gain_db", gain_db),
-                ("fade_in", fade_in),
-                ("fade_out", fade_out),
-            ):
+            for key, value in (("duck_db", duck_db), ("duck_pad", duck_pad)):
                 if value is not None:
                     clip[key] = _float_or_none(value)
         return self._edit("add_clip", {"track": track, "clip": clip})
@@ -208,6 +279,23 @@ class ToolBox:
             args["source_out"] = _anchor(source_out)
         return self._edit("trim_clip", args)
 
+    def trim_head(
+        self,
+        track: str,
+        clip_id: str,
+        source_in: Any,
+        timeline_start: Any,
+    ) -> dict[str, Any]:
+        return self._edit(
+            "trim_head",
+            {
+                "track": track,
+                "clip_id": clip_id,
+                "source_in": _anchor(source_in),
+                "timeline_start": _anchor(timeline_start),
+            },
+        )
+
     def move_clip(self, track: str, clip_id: str, timeline_start: Any) -> dict[str, Any]:
         return self._edit(
             "move_clip",
@@ -217,21 +305,199 @@ class ToolBox:
     def remove_clip(self, track: str, clip_id: str) -> dict[str, Any]:
         return self._edit("remove_clip", {"track": track, "clip_id": clip_id})
 
-    def set_audio(
+    def set_speed(self, track: str, clip_id: str, speed: Any) -> dict[str, Any]:
+        value = _float_or_none(speed)
+        if value is None:
+            raise ToolError("BAD_ARGS", "set_speed needs speed")
+        return self._edit(
+            "set_speed", {"track": track, "clip_id": clip_id, "speed": value}
+        )
+
+    def set_audio(self, track: str, clip_id: str, gain_db: Any) -> dict[str, Any]:
+        value = _float_or_none(gain_db)
+        if value is None:
+            raise ToolError("BAD_ARGS", "set_audio needs gain_db")
+        return self._edit("set_audio", {"track": track, "clip_id": clip_id, "gain_db": value})
+
+    def set_fade(
         self,
         track: str,
         clip_id: str,
-        gain_db: Any = None,
         fade_in: Any = None,
         fade_out: Any = None,
     ) -> dict[str, Any]:
+        """Ramp a clip in from / out to black (video) and silence (audio)."""
         args: dict[str, Any] = {"track": track, "clip_id": clip_id}
-        for key, value in (("gain_db", gain_db), ("fade_in", fade_in), ("fade_out", fade_out)):
+        for key, value in (("fade_in", fade_in), ("fade_out", fade_out)):
             if value is not None:
                 args[key] = _float_or_none(value)
         if len(args) == 2:
-            raise ToolError("BAD_ARGS", "set_audio needs gain_db, fade_in, or fade_out")
-        return self._edit("set_audio", args)
+            raise ToolError("BAD_ARGS", "set_fade needs fade_in or fade_out")
+        return self._edit("set_fade", args)
+
+    def set_duck(
+        self,
+        track: str,
+        clip_id: str,
+        duck_db: Any = None,
+        duck_pad: Any = None,
+    ) -> dict[str, Any]:
+        """Pull a music clip down while the picture carries speech."""
+        args: dict[str, Any] = {"track": track, "clip_id": clip_id}
+        for key, value in (("duck_db", duck_db), ("duck_pad", duck_pad)):
+            if value is not None:
+                args[key] = _float_or_none(value)
+        if len(args) == 2:
+            raise ToolError("BAD_ARGS", "set_duck needs duck_db or duck_pad")
+        project = load_project(self.project_path)
+        track_entry = next((item for item in project.tracks if item.id == track), None)
+        if track_entry is None or track_entry.kind != "audio":
+            raise ToolError("BAD_ARGS", f"{track!r} is not an audio track, so it cannot duck")
+        if (args.get("duck_db") or 0) < 0 and not build_windows(self.project_path):
+            raise ToolError(
+                "NO_SPEECH_TO_DUCK",
+                "nothing in the timeline has an indexed voice to step back for",
+                "run `rein index`, or set duck_db 0 to keep music at full level",
+            )
+        return self._edit("set_duck", args)
+
+    def cut_silences(
+        self,
+        track: str,
+        clip_id: Any = None,
+        min_gap: Any = 0.4,
+        pad: Any = 0.1,
+    ) -> dict[str, Any]:
+        """Cut indexed pauses out of one clip, or out of every clip on a track."""
+        gap_s = _float_or_none(min_gap)
+        pad_s = _float_or_none(pad)
+        if gap_s is None or gap_s <= 0:
+            raise ToolError(
+                "BAD_ARGS", "min_gap is the shortest pause worth cutting, in seconds above 0"
+            )
+        if pad_s is None or pad_s < 0:
+            raise ToolError("BAD_ARGS", "pad is breathing room left around each cut, 0 or more")
+        clip_id = None if clip_id is None else str(clip_id)
+
+        project = load_project(self.project_path)
+        entry = next((item for item in project.tracks if item.id == track), None)
+        if entry is None:
+            available = ", ".join(item.id for item in project.tracks) or "none"
+            raise ToolError(
+                "NO_TRACK", f"track {track!r} does not exist", f"available: {available}"
+            )
+        wanted = [clip for clip in entry.clips if clip_id is None or clip.id == clip_id]
+        if not wanted:
+            raise ToolError(
+                "NO_CLIP",
+                f"clip {clip_id!r} is not on track {track!r}",
+                "clip ids are listed by `get_timeline`",
+            )
+
+        report = validate(project, self.project_path.parent, probe_fn=self.probe_fn)
+        if not report.ok or report.resolved is None:
+            first = report.errors[0]
+            raise ToolError(first.code, first.message, first.hint)
+        fps = project.fps
+        silences = {
+            media: [
+                (
+                    seconds_to_frames(start / 1000, fps),
+                    seconds_to_frames(end / 1000, fps),
+                )
+                for start, end in rows
+            ]
+            for media, rows in pause_map(
+                self.project_path, sorted({clip.media for clip in wanted}), gap_s
+            ).items()
+        }
+
+        doc = project.model_dump(mode="json")
+        doc_track = next(item for item in doc["tracks"] if item["id"] == track)
+        resolved = {clip.clip_id: clip for clip in report.resolved.tracks[track]}
+        used = {clip.id for track_item in project.tracks for clip in track_item.clips}
+
+        def fresh_id(base: str) -> str:
+            number = 1
+            while f"{base}s{number}" in used:
+                number += 1
+            candidate = f"{base}s{number}"
+            used.add(candidate)
+            return candidate
+
+        clips: list[dict[str, Any]] = []
+        cut: list[dict[str, Any]] = []
+        for clip_doc in doc_track["clips"]:
+            original = next((clip for clip in wanted if clip.id == clip_doc["id"]), None)
+            if original is None:
+                clips.append(clip_doc)
+                continue
+            place = resolved[clip_doc["id"]]
+            kept, dropped = speech_segments(
+                place.source_in,
+                place.source_out,
+                silences.get(place.media_id, []),
+                min_gap=seconds_to_frames(gap_s, fps),
+                pad=seconds_to_frames(pad_s, fps),
+                min_keep=min_keep_frames(place.speed),
+            )
+            if not dropped:
+                clips.append(clip_doc)
+                continue
+
+            last = len(kept) - 1
+            for index, (start, end) in enumerate(kept):
+                piece = dict(clip_doc)
+                piece["id"] = fresh_id(clip_doc["id"]) if index else clip_doc["id"]
+                # only restate a bound that actually moved, so 'media.end' and word anchors survive
+                piece["source_in"] = (
+                    clip_doc["source_in"] if start == place.source_in else format_time(start, fps)
+                )
+                piece["source_out"] = (
+                    clip_doc["source_out"] if end == place.source_out else format_time(end, fps)
+                )
+                piece["timeline_start"] = clip_doc["timeline_start"] if not index else "auto"
+                # a fade has to fit the span it now lives in, with a frame to spare
+                budget = max(0.0, (int(round((end - start) / place.speed)) - 1) / fps)
+                wanted_in = clip_doc["fade_in"] if not index else 0.0
+                wanted_out = clip_doc["fade_out"] if index == last else 0.0
+                piece["fade_in"] = round(min(wanted_in, budget), 3)
+                piece["fade_out"] = round(min(wanted_out, budget - piece["fade_in"]), 3)
+                clips.append(piece)
+
+            cut.append(
+                {
+                    "clip_id": clip_doc["id"],
+                    "segments": len(kept),
+                    "removed": [
+                        [round(start / fps, 3), round(end / fps, 3)] for start, end in dropped
+                    ],
+                    "seconds_removed": round(
+                        sum(end - start for start, end in dropped) / fps, 3
+                    ),
+                }
+            )
+
+        if not cut:
+            return {
+                "cut": {"track": track, "clips": [], "seconds_removed": 0.0},
+                "note": (
+                    f"nothing cut: no indexed pause of at least {gap_s:g}s falls inside "
+                    f"{clip_id or f'track {track!r}'} — see `get_silences`, or lower min_gap"
+                ),
+            }
+
+        seconds = round(sum(item["seconds_removed"] for item in cut), 3)
+        touched = len(cut)
+        note = (
+            f"cut {seconds:g} s of dead air from {touched} "
+            f"clip{'s' if touched != 1 else ''} on {track}"
+        )
+        result = self._edit("replace_clips", {"track": track, "clips": clips}, note=note)
+        if result.get("ok"):
+            result["cut"] = {"track": track, "clips": cut, "seconds_removed": seconds}
+            result["note"] = note
+        return result
 
     def set_marker(self, name: str, at: Any) -> dict[str, Any]:
         markers = [m for m in self._markers() if m["name"] != name]
@@ -261,15 +527,24 @@ class ToolBox:
             "get_context": self.context,
             "get_shots": self.shots,
             "get_silences": self.silences,
+            "get_beats": self.beats,
             "view_frames": self.frames,
+            "get_comments": self.get_comments,
             "add_clip": self.add_clip,
             "trim_clip": self.trim_clip,
+            "trim_head": self.trim_head,
             "move_clip": self.move_clip,
             "remove_clip": self.remove_clip,
+            "set_speed": self.set_speed,
             "set_audio": self.set_audio,
+            "set_fade": self.set_fade,
+            "set_duck": self.set_duck,
+            "cut_silences": self.cut_silences,
             "set_marker": self.set_marker,
             "remove_marker": self.remove_marker,
             "undo": self.undo,
+            "add_comment": self.add_comment,
+            "resolve_comment": self.resolve_comment,
         }
 
     def call(self, name: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -375,13 +650,27 @@ def tool_schemas(include_edits: bool = True) -> list[dict[str, Any]]:
         },
         {
             "name": "get_silences",
-            "description": "List silences, longest first. Useful for cutting dead air; "
-            "silence addresses ('a:sil:<ms>') are informational (use seconds to cut).",
+            "description": "List silences, longest first. To cut them out of a track in one "
+            "edit use cut_silences; silence addresses ('a:sil:<ms>') are informational, "
+            "so trim with seconds.",
             "parameters": _object(
                 {
                     "media": _string("restrict to one media id"),
                     "min_s": {"type": "number", "description": "minimum duration (default 0.7)"},
                     "limit": {"type": "integer", "description": "max results (default 20)"},
+                }
+            ),
+        },
+        {
+            "name": "get_beats",
+            "description": "List a media file's beat grid with tempo. Use `beat:<media>:<n>.start` "
+            "as a source anchor for rhythm cuts.",
+            "parameters": _object(
+                {
+                    "media": _string("restrict to one media id"),
+                    "start_s": {"type": "number", "description": "earliest source time"},
+                    "end_s": {"type": "number", "description": "latest source time"},
+                    "limit": {"type": "integer", "description": "max results (default 60)"},
                 }
             ),
         },
@@ -396,6 +685,19 @@ def tool_schemas(include_edits: bool = True) -> list[dict[str, Any]]:
                     "count": {"type": "integer", "description": "frames (1-8, default 4)"},
                 },
                 ["media", "at_s"],
+            ),
+        },
+        {
+            "name": "get_comments",
+            "description": "Review notes on the timeline: id, time (seconds), author, text, "
+            "resolved. Read unresolved notes before editing.",
+            "parameters": _object(
+                {
+                    "include_resolved": {
+                        "type": "boolean",
+                        "description": "include already-resolved notes (default false)",
+                    }
+                }
             ),
         },
     ]
@@ -414,9 +716,27 @@ def tool_schemas(include_edits: bool = True) -> list[dict[str, Any]]:
                     "source_in": _string("source start anchor (default media.start)"),
                     "source_out": _string("source end anchor (default media.end)"),
                     "timeline_start": _string("timeline anchor (default 'auto')"),
+                    "speed": {
+                        "type": "number",
+                        "minimum": 0.25,
+                        "maximum": 8,
+                        "description": "playback rate; 2 shortens a 2s source span to 1s",
+                    },
                     "gain_db": {"type": "number", "description": "audio clips only"},
-                    "fade_in": {"type": "number", "description": "audio clips: seconds"},
-                    "fade_out": {"type": "number", "description": "audio clips: seconds"},
+                    "fade_in": {"type": "number", "description": "seconds, any clip kind"},
+                    "fade_out": {"type": "number", "description": "seconds, any clip kind"},
+                    "duck_db": {
+                        "type": "number",
+                        "minimum": -40,
+                        "maximum": 0,
+                        "description": "audio clips only: dB to give up during speech",
+                    },
+                    "duck_pad": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 2,
+                        "description": "audio clips only: seconds of padding around speech",
+                    },
                 },
                 ["track", "media"],
             ),
@@ -433,6 +753,20 @@ def tool_schemas(include_edits: bool = True) -> list[dict[str, Any]]:
                     "source_out": _string("new source end"),
                 },
                 ["track", "clip_id"],
+            ),
+        },
+        {
+            "name": "trim_head",
+            "description": "Trim a clip from the head: move its source in-point and timeline start "
+            "together so the remaining material stays put and the clip keeps its end. " + _ANCHOR_DOC,
+            "parameters": _object(
+                {
+                    "track": _string("track id"),
+                    "clip_id": _string("clip id"),
+                    "source_in": _string("new source start"),
+                    "timeline_start": _string("new timeline start"),
+                },
+                ["track", "clip_id", "source_in", "timeline_start"],
             ),
         },
         {
@@ -456,18 +790,129 @@ def tool_schemas(include_edits: bool = True) -> list[dict[str, Any]]:
             ),
         },
         {
+            "name": "set_speed",
+            "description": "Set a clip's playback speed. The source range stays unchanged; its "
+            "timeline duration is source duration divided by speed.",
+            "parameters": _object(
+                {
+                    "track": _string("track id"),
+                    "clip_id": _string("clip id"),
+                    "speed": {
+                        "type": "number",
+                        "minimum": 0.25,
+                        "maximum": 8,
+                        "description": "0.5 for half speed, 2 for double speed",
+                    },
+                },
+                ["track", "clip_id", "speed"],
+            ),
+        },
+        {
             "name": "set_audio",
-            "description": "Adjust an audio clip's gain (dB) and fades (seconds). "
-            "Music usually sits around -18 dB under speech.",
+            "description": "Set an audio clip's gain in dB. Music usually sits around "
+            "-18 dB under speech; use set_fade for ramps.",
             "parameters": _object(
                 {
                     "track": _string("track id"),
                     "clip_id": _string("clip id"),
                     "gain_db": {"type": "number"},
-                    "fade_in": {"type": "number"},
-                    "fade_out": {"type": "number"},
+                },
+                ["track", "clip_id", "gain_db"],
+            ),
+        },
+        {
+            "name": "set_fade",
+            "description": "Ramp a clip in from black and silence, or out to black and "
+            "silence, in seconds inside its own timeline span. A dip to black between two "
+            "clips is fade_out on the outgoing clip plus fade_in on the incoming one; the "
+            "fades must together stay shorter than the clip.",
+            "parameters": _object(
+                {
+                    "track": _string("track id"),
+                    "clip_id": _string("clip id"),
+                    "fade_in": {"type": "number", "minimum": 0, "description": "seconds"},
+                    "fade_out": {"type": "number", "minimum": 0, "description": "seconds"},
                 },
                 ["track", "clip_id"],
+            ),
+        },
+        {
+            "name": "set_duck",
+            "description": "Make an audio clip (usually music) step back while the picture has "
+            "speech. duck_db is how much quieter it gets during speech (negative, e.g. -12); "
+            "duck_pad is the seconds of breathing room added around each speech span. The spans "
+            "come from the transcript index, so `rein index` must have run, and they follow "
+            "trims, moves and speed automatically. duck_db 0 turns ducking off.",
+            "parameters": _object(
+                {
+                    "track": _string("track id"),
+                    "clip_id": _string("audio clip id"),
+                    "duck_db": {
+                        "type": "number",
+                        "minimum": -40,
+                        "maximum": 0,
+                        "description": "gain change in dB during speech",
+                    },
+                    "duck_pad": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 2,
+                        "description": "seconds of padding around each speech span",
+                    },
+                },
+                ["track", "clip_id"],
+            ),
+        },
+        {
+            "name": "cut_silences",
+            "description": "Cut indexed dead air out of a clip (clip_id) or out of every "
+            "clip on a track (omit clip_id). Pauses of at least min_gap seconds become cuts: "
+            "the clip is split into sub-clips that keep the speech and drop the silence, and "
+            "the whole track tightens by one undoable edit. Needs `rein index`, since the "
+            "pauses come from the silences table. pad keeps that many seconds of pause on "
+            "either side of a cut so no syllable gets clipped. Fades survive on the outer "
+            "edges; speed, gain and ducking carry onto every sub-clip.",
+            "parameters": _object(
+                {
+                    "track": _string("track id"),
+                    "clip_id": _string("clip id, or omit for the whole track"),
+                    "min_gap": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 30,
+                        "description": "shortest pause to cut, in seconds (default 0.4)",
+                    },
+                    "pad": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 2,
+                        "description": "seconds of pause to keep around each cut (default 0.1)",
+                    },
+                },
+                ["track"],
+            ),
+        },
+        {
+            "name": "add_comment",
+            "description": "Leave a review note at a timeline time (seconds). Notes are for "
+            "direction and review, not edits.",
+            "parameters": _object(
+                {
+                    "at": {"type": "number", "description": "timeline position in seconds"},
+                    "text": _string("the note"),
+                },
+                ["at", "text"],
+            ),
+        },
+        {
+            "name": "resolve_comment",
+            "description": "Mark a review note resolved (or reopen with resolved=false).",
+            "parameters": _object(
+                {
+                    "id": _string("comment id from get_comments"),
+                    "resolved": {"type": "boolean"},
+                },
+                ["id"],
             ),
         },
         {

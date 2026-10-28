@@ -1,9 +1,9 @@
 """Localhost preview: watch the timeline and a proxy render update live.
 
-Read-only. The page polls /api/state; when project.json changes the server
-re-renders a 360p proxy in the background and swaps it in. Human edits still
-go through the CLI or the agent in v0.3 — the next milestone makes this page
-the shared editing surface.
+The page polls /api/state; when project.json changes the server re-renders a
+360p proxy in the background and swaps it in. Human edits from the page post
+to /api/edit and /api/undo, which apply through the same validated EditSession
+as the CLI and the agent, authored `human`.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import socketserver
+import sqlite3
 import subprocess
 import threading
 import urllib.parse
@@ -19,10 +20,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
 
+from .agent_run import AgentRun
+from .comments import CommentError, add_comment, read_comments, set_resolved
+from .duck import build_windows
+from .indexer import SCHEMA_VERSION, db_path
 from .media import MediaProbe, probe as default_probe
 from .project import ProjectFileError, load_project
 from .render import RenderError, render
-from .session import SessionError, read_log
+from .session import EditSession, SessionError, read_log
+from .timeline_tools import ToolBox
 from .validator import Report, validate
 from .view import issues_payload, timeline_payload
 
@@ -51,6 +57,8 @@ class PreviewState:
         self._failed_signature: tuple[int, int] | None = None
         self._token = 0
         self._error: str | None = None
+        self._speech: list[tuple[float, float]] = []
+        self.agent = AgentRun(self.project_path, probe_fn=probe_fn)
 
     # -- internals ---------------------------------------------------------
 
@@ -105,10 +113,20 @@ class PreviewState:
                 raise RenderError(f"{issue.code}: {issue.message}")
             self.output.parent.mkdir(parents=True, exist_ok=True)
             temp = self.output.with_name("preview.tmp.mp4")
-            render(report.resolved, temp, proxy=True)
+            speech = (
+                build_windows(self.project_path)
+                if any(
+                    clip.duck_db < 0
+                    for clips in report.resolved.tracks.values()
+                    for clip in clips
+                )
+                else []
+            )
+            render(report.resolved, temp, proxy=True, speech=speech)
             os.replace(temp, self.output)
             self._extract_poster()
             with self._lock:
+                self._speech = speech
                 self._ready_signature = signature
                 self._token += 1
         except (RenderError, ProjectFileError, OSError) as exc:
@@ -122,6 +140,44 @@ class PreviewState:
         finally:
             with self._lock:
                 self._render_signature = None
+
+    def _beat_grids(self) -> dict[str, dict[str, Any]]:
+        db = db_path(self.base_dir)
+        if not db.exists():
+            return {}
+        try:
+            conn = sqlite3.connect(db)
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA query_only=ON")
+        except sqlite3.Error:
+            return {}
+        try:
+            version = conn.execute(
+                "SELECT value FROM meta WHERE key='schema_version'"
+            ).fetchone()
+            if version is None or int(version["value"]) != SCHEMA_VERSION:
+                return {}
+            grids = {
+                row["media_id"]: {
+                    "bpm": float(row["bpm"]),
+                    "strength": float(row["strength"]),
+                    "times": [],
+                }
+                for row in conn.execute(
+                    "SELECT media_id, bpm, strength FROM beat_grid"
+                )
+            }
+            for row in conn.execute(
+                "SELECT media_id, time_ms FROM beats ORDER BY media_id, idx"
+            ):
+                grids.get(row["media_id"], {}).setdefault("times", []).append(
+                    row["time_ms"] / 1000.0
+                )
+            return grids
+        except (sqlite3.Error, TypeError, ValueError):
+            return {}
+        finally:
+            conn.close()
 
     def _extract_poster(self) -> None:
         poster = self.output.with_name("poster.jpg")
@@ -172,12 +228,12 @@ class PreviewState:
             status = "invalid"
         elif report is not None and not report.ok:
             status = "invalid"
+        elif error and not ready:
+            status = "error"
         elif rendering:
             status = "rendering"
         elif ok and not ready:
             status = "rendering"
-        elif error and not ready:
-            status = "error"
         elif ready:
             status = "ready"
         else:
@@ -204,12 +260,19 @@ class PreviewState:
                     "author": record.get("author"),
                     "op": record.get("op"),
                     "args": record.get("args"),
+                    "note": record.get("note"),
                 }
                 for record in read_log(self.project_path)[-10:][::-1]
             ]
         except SessionError as exc:
             ops = []
             warnings.append({"code": "LOG_UNREADABLE", "path": ".rein/ops.jsonl", "message": str(exc)})
+
+        try:
+            comments = read_comments(self.project_path)
+        except CommentError as exc:
+            comments = []
+            warnings.append({"code": exc.code, "path": ".rein/comments.json", "message": exc.message})
 
         project_info: dict[str, Any] = {"path": str(self.project_path.resolve())}
         if project is not None:
@@ -228,9 +291,13 @@ class PreviewState:
             "ok": ok,
             "project": project_info,
             "timeline": timeline,
+            "beats": self._beat_grids() if timeline else {},
+            "speech": [list(window) for window in self._speech],
             "issues": {"errors": errors, "warnings": warnings},
             "preview": preview,
             "ops": ops,
+            "comments": comments,
+            "agent": self.agent.snapshot(),
         }
 
 
@@ -306,6 +373,156 @@ def make_handler(state: PreviewState):
                         break
                     self.wfile.write(chunk)
                     remaining -= len(chunk)
+
+        def _read_json(self) -> Any:
+            raw_length = self.headers.get("Content-Length", "")
+            try:
+                length = int(raw_length)
+            except ValueError:
+                raise ValueError("invalid Content-Length") from None
+            if length <= 0:
+                raise ValueError("missing request body")
+            if length > 1_000_000:
+                raise ValueError("request body is too large")
+            try:
+                return json.loads(self.rfile.read(length).decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                raise ValueError("request body is not valid JSON") from None
+
+        def _cross_origin(self) -> bool:
+            origin = self.headers.get("Origin")
+            if not origin:
+                return False
+            return urllib.parse.urlparse(origin).netloc != self.headers.get("Host", "")
+
+        def _guarded_payload(self) -> dict[str, Any] | None:
+            if self._cross_origin():
+                self.send_error(403, "cross-origin requests are not allowed")
+                return None
+            content_type = self.headers.get("Content-Type", "").split(";")[0].strip().lower()
+            if content_type != "application/json":
+                self.send_error(415, "requests must be sent as application/json")
+                return None
+            try:
+                payload = self._read_json()
+            except ValueError as exc:
+                self.send_error(400, str(exc))
+                return None
+            if not isinstance(payload, dict):
+                self.send_error(400, "the request body must be a JSON object")
+                return None
+            return payload
+
+        def _handle_edit(self, route: str) -> None:
+            payload = self._guarded_payload()
+            if payload is None:
+                return
+            try:
+                session = EditSession(state.project_path, author="human")
+                if route == "/api/undo":
+                    result = session.undo()
+                else:
+                    op = payload.get("op")
+                    args = payload.get("args", {})
+                    if not isinstance(op, str) or not isinstance(args, dict):
+                        self.send_error(400, "op must be a string and args a JSON object")
+                        return
+                    result = session.apply(op, args)
+            except (ProjectFileError, SessionError) as exc:
+                result = {"ok": False, "error": {"code": "EDIT_FAILED", "message": str(exc)}}
+            status = 200 if result.get("ok") else 409
+            self._send(status, _json_bytes(result), "application/json")
+
+        def _handle_cut(self) -> None:
+            """One click on the timeline: tighten a clip, or a whole track."""
+            payload = self._guarded_payload()
+            if payload is None:
+                return
+            args: dict[str, Any] = {}
+            for key in ("track", "clip_id", "min_gap", "pad"):
+                if key in payload:
+                    args[key] = payload[key]
+            if not isinstance(args.get("track"), str):
+                self.send_error(400, "track must be a string")
+                return
+            if "clip_id" in args and args["clip_id"] is not None and not isinstance(
+                args["clip_id"], str
+            ):
+                self.send_error(400, "clip_id must be a string or null")
+                return
+            try:
+                session = EditSession(state.project_path, author="human")
+                result = ToolBox(state.project_path, session).call("cut_silences", args)
+            except (ProjectFileError, SessionError) as exc:
+                result = {"ok": False, "error": {"code": "CUT_FAILED", "message": str(exc)}}
+            status = 200 if result.get("ok") else 409
+            self._send(status, _json_bytes(result), "application/json")
+
+        def _handle_agent_start(self) -> None:
+            payload = self._guarded_payload()
+            if payload is None:
+                return
+            model = payload.get("model")
+            if model is not None and not isinstance(model, str):
+                self.send_error(400, "model must be a string")
+                return
+            result = state.agent.start(payload.get("prompt"), model)
+            status = 200 if result.get("ok") else 409
+            self._send(status, _json_bytes(result), "application/json")
+
+        def _handle_agent_decision(self) -> None:
+            payload = self._guarded_payload()
+            if payload is None:
+                return
+            decision = payload.get("decision")
+            if not isinstance(decision, str):
+                self.send_error(400, "decision must be a string")
+                return
+            result = state.agent.decide(decision)
+            status = 200 if result.get("ok") else 409
+            self._send(status, _json_bytes(result), "application/json")
+
+        def _handle_comment(self, resolve: bool) -> None:
+            payload = self._guarded_payload()
+            if payload is None:
+                return
+            try:
+                if resolve:
+                    comment = set_resolved(
+                        state.project_path,
+                        str(payload.get("id") or ""),
+                        bool(payload.get("resolved", True)),
+                        author="human",
+                    )
+                else:
+                    comment = add_comment(
+                        state.project_path,
+                        payload.get("at"),
+                        payload.get("text"),
+                        author="human",
+                    )
+            except CommentError as exc:
+                result = {"ok": False, "error": {"code": exc.code, "message": exc.message}}
+                self._send(409, _json_bytes(result), "application/json")
+                return
+            self._send(200, _json_bytes({"ok": True, "comment": comment}), "application/json")
+
+        def do_POST(self) -> None:  # noqa: N802
+            route = urllib.parse.urlparse(self.path).path
+            if route in ("/api/edit", "/api/undo"):
+                self._handle_edit(route)
+            elif route == "/api/cut":
+                self._handle_cut()
+            elif route == "/api/agent":
+                self._handle_agent_start()
+            elif route == "/api/agent/decision":
+                self._handle_agent_decision()
+            elif route == "/api/comment":
+                self._handle_comment(resolve=False)
+            elif route == "/api/comment/resolve":
+                self._handle_comment(resolve=True)
+            else:
+                self.send_error(404)
 
         def do_GET(self) -> None:  # noqa: N802
             route = urllib.parse.urlparse(self.path).path
@@ -396,89 +613,509 @@ PAGE = """<!doctype html>
 <title>rein preview</title>
 <style>
   :root {
-    --bg: #0e0f11; --panel: #16181c; --line: #24272e; --text: #e8e8ea;
-    --muted: #8b909a; --accent: #7cc4ff; --error: #ff7a7a; --warn: #f2c46d;
+    --bg: #0a0a0b;
+    --surface: #0f0f11;
+    --line: rgba(255, 255, 255, .065);
+    --line-soft: rgba(255, 255, 255, .04);
+    --text: #ececee;
+    --text-dim: #a2a2a8;
+    --text-faint: #6b6b73;
+    --ready: #a9c2ad;
+    --warn: #cfb78f;
+    --error: #cf9a9a;
+    --radius: 14px;
   }
   * { box-sizing: border-box; }
+  html { color-scheme: dark; }
   body {
-    margin: 0; background: var(--bg); color: var(--text);
-    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    margin: 0;
+    background:
+      radial-gradient(1100px 480px at 50% -240px, rgba(255, 255, 255, .035), transparent 70%),
+      var(--bg);
+    color: var(--text);
+    font: 13px/1.55 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
   }
-  header {
-    display: flex; align-items: baseline; justify-content: space-between;
-    gap: 16px; padding: 18px 24px; border-bottom: 1px solid var(--line);
+  ::selection { background: rgba(255, 255, 255, .14); }
+  .shell { max-width: 1240px; margin: 0 auto; padding: 0 40px 48px; }
+
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between;
+    height: 68px; border-bottom: 1px solid var(--line);
   }
-  h1 { font-size: 16px; margin: 0; font-weight: 600; }
-  .muted { color: var(--muted); font-size: 12px; }
-  #badge {
-    font-size: 11px; text-transform: uppercase; letter-spacing: .08em;
-    padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px;
-    color: var(--muted);
+  .brand {
+    display: flex; align-items: center; gap: 10px;
+    font-size: 11px; letter-spacing: .18em; text-transform: uppercase;
+    color: var(--text-faint);
   }
-  #badge.ready { color: #8ee6a8; border-color: #2c4c36; }
-  #badge.rendering { color: var(--warn); border-color: #4c422c; }
-  #badge.error, #badge.invalid { color: var(--error); border-color: #4c2c2c; }
+  .brand .mark { width: 6px; height: 6px; border-radius: 1px; background: var(--text-dim); }
+  .brand b { color: var(--text); font-weight: 500; letter-spacing: .24em; }
+  .brand em { font-style: normal; }
+
+  .badge {
+    display: inline-flex; flex: none; align-items: center; gap: 8px;
+    padding: 5px 11px 5px 10px; border-radius: 999px;
+    border: 1px solid var(--line); background: rgba(255, 255, 255, .025);
+    color: var(--text-dim); font-size: 10.5px; letter-spacing: .03em;
+  }
+  .badge .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--text-faint); }
+  .badge.ready { color: #b8c6ba; border-color: rgba(169, 194, 173, .16); background: rgba(169, 194, 173, .045); }
+  .badge.ready .dot { background: var(--ready); }
+  .badge.rendering { color: #c6b79f; border-color: rgba(207, 183, 143, .14); background: rgba(207, 183, 143, .04); }
+  .badge.rendering .dot { background: var(--warn); animation: breathe 1.8s ease-in-out infinite; }
+  .badge.error, .badge.invalid { color: #c7a1a1; border-color: rgba(207, 154, 154, .16); background: rgba(207, 154, 154, .04); }
+  .badge.error .dot, .badge.invalid .dot { background: var(--error); }
+  @keyframes breathe { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+  @media (prefers-reduced-motion: reduce) { .badge.rendering .dot { animation: none; } }
+
   main {
-    display: grid; grid-template-columns: minmax(0, 1fr) 380px;
-    gap: 24px; padding: 24px; align-items: start;
+    display: grid; grid-template-columns: minmax(0, 1fr) 400px;
+    gap: 44px; align-items: start; padding: 34px 0 0;
   }
-  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
-  .player { background: #000; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  main > * { min-width: 0; }
+  .intro { margin-bottom: 24px; }
+  h1 {
+    margin: 0 0 8px; font-size: 27px; line-height: 1.15;
+    font-weight: 500; letter-spacing: -.02em;
+  }
+  .meta { color: var(--text-faint); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+
+  .player {
+    border: 1px solid var(--line); border-radius: var(--radius);
+    overflow: hidden; background: #000;
+    box-shadow: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 30px 80px rgba(0, 0, 0, .32);
+  }
   video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #000; }
-  .statusline { padding: 10px 14px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
-  aside section { margin-bottom: 24px; }
-  h2 {
-    font-size: 11px; text-transform: uppercase; letter-spacing: .1em;
-    color: var(--muted); margin: 0 0 10px; font-weight: 600;
+  .under {
+    display: flex; align-items: baseline; justify-content: space-between;
+    gap: 16px; margin-top: 12px; padding: 0 2px;
+    color: var(--text-faint); font-size: 11px;
   }
-  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-  th { text-align: left; color: var(--muted); font-weight: 500; padding: 4px 6px; border-bottom: 1px solid var(--line); }
-  td { padding: 5px 6px; border-bottom: 1px solid #1b1e23; white-space: nowrap; }
-  td.num { font-variant-numeric: tabular-nums; text-align: right; }
-  .track { color: var(--accent); }
-  .audio { color: #c7a6ff; }
-  .issuelist { list-style: none; margin: 12px 0 0; padding: 0; }
-  .issuelist li { border-left: 2px solid var(--error); padding: 6px 10px; margin-bottom: 6px; background: var(--panel); font-size: 12.5px; }
-  .issuelist li.warn { border-left-color: var(--warn); }
-  .issuelist code { color: var(--muted); font-size: 11px; }
-  .issuelist .hint { color: var(--muted); font-size: 12px; }
-  .op { padding: 7px 10px; background: var(--panel); border-radius: 6px; margin-bottom: 6px; font-size: 12px; }
-  .op .who { color: var(--accent); }
-  .op .who.human { color: #8ee6a8; }
-  .op pre { margin: 4px 0 0; color: var(--muted); font-size: 11px; white-space: pre-wrap; word-break: break-all; }
-  .markers { margin-top: 10px; font-size: 12px; color: var(--muted); }
+  #status { color: var(--text-dim); }
+  #status.error { color: var(--error); }
+  .quality { letter-spacing: .04em; white-space: nowrap; }
+
+  .issues { list-style: none; margin: 22px 0 0; padding: 0; display: grid; gap: 9px; }
+  .issues[hidden] { display: none; }
+  .issues li {
+    border-left: 1px solid rgba(207, 154, 154, .45);
+    padding: 1px 0 1px 12px; color: var(--text-dim); font-size: 11.5px;
+  }
+  .issues li.warn { border-left-color: rgba(207, 183, 143, .4); }
+  .issues .code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 9.5px; letter-spacing: .05em; color: var(--text-faint);
+    text-transform: uppercase; margin-right: 8px;
+  }
+  .issues .hint { margin-top: 2px; color: var(--text-faint); font-size: 11px; }
+
+  .rail { display: flex; flex-direction: column; gap: 36px; }
+  .block { min-width: 0; }
+  .label-row {
+    display: flex; align-items: baseline; justify-content: space-between;
+    gap: 12px; margin-bottom: 14px;
+  }
+  h2 {
+    margin: 0; font-size: 9.5px; font-weight: 600;
+    text-transform: uppercase; letter-spacing: .16em; color: var(--text-faint);
+  }
+  .hint { color: var(--text-faint); font-size: 10px; font-variant-numeric: tabular-nums; }
+
+  .ruler {
+    position: relative; height: 17px; margin-left: 38px;
+    border-bottom: 1px solid var(--line);
+  }
+  .ruler span {
+    position: absolute; top: 0; transform: translateX(-50%);
+    font-size: 9.5px; color: var(--text-faint); font-variant-numeric: tabular-nums;
+  }
+  .ruler span.first { transform: none; }
+  .ruler span.last { transform: translateX(-100%); }
+
+  .track-row {
+    display: grid; grid-template-columns: 28px minmax(0, 1fr);
+    gap: 10px; align-items: center; margin-top: 8px;
+  }
+  .track-label {
+    font-size: 9.5px; color: var(--text-faint); text-transform: uppercase;
+    letter-spacing: .08em; font-variant-numeric: tabular-nums;
+  }
+  .lane {
+    position: relative; height: 26px; overflow: hidden;
+    border-radius: 5px; background: rgba(255, 255, 255, .022);
+  }
+  .clip {
+    position: absolute; top: 3px; bottom: 3px;
+    display: flex; align-items: center; padding: 0 7px;
+    overflow: hidden; white-space: nowrap;
+    border-radius: 3px; border: 1px solid rgba(255, 255, 255, .08);
+    background: rgba(255, 255, 255, .07);
+    color: #d6d6da; font-size: 10px; letter-spacing: .01em;
+    transition: background .15s ease, border-color .15s ease;
+    cursor: grab; touch-action: none; user-select: none;
+  }
+  .clip.audio {
+    background: rgba(255, 255, 255, .035);
+    border-color: rgba(255, 255, 255, .05);
+    color: var(--text-dim);
+  }
+  .clip:hover { background: rgba(255, 255, 255, .11); border-color: rgba(255, 255, 255, .14); }
+  .clip.sel {
+    border-color: rgba(169, 194, 173, .45);
+    background: rgba(169, 194, 173, .12);
+    color: #e6ece7;
+  }
+  .clip.dragging { cursor: grabbing; }
+  .clip .edge {
+    position: absolute; top: 0; bottom: 0; width: 7px; cursor: col-resize;
+  }
+  .clip .edge.l { left: 0; }
+  .clip .edge.r { right: 0; }
+  .beat {
+    position: absolute; top: 0; bottom: 0; width: 1px; z-index: 1;
+    background: rgba(169, 194, 173, .28); pointer-events: none;
+  }
+
+  .fade {
+    position: absolute; top: 0; bottom: 0; z-index: 2; pointer-events: none;
+  }
+  .fade.in  { left: 0;  background: linear-gradient(90deg, rgba(0,0,0,.8), rgba(0,0,0,0)); }
+  .fade.out { right: 0; background: linear-gradient(90deg, rgba(0,0,0,0), rgba(0,0,0,.8)); }
+
+  .duck {
+    position: absolute; top: 0; bottom: 0; z-index: 2; pointer-events: none;
+    background: rgba(0, 0, 0, .34);
+    border-left: 1px solid rgba(169, 194, 173, .22);
+    border-right: 1px solid rgba(169, 194, 173, .22);
+  }
+
+  .markers { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 0 38px; }
+  .markers[hidden] { display: none; }
+  .marker {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 3px 8px; border-radius: 999px; border: 1px solid var(--line);
+    font-size: 10px; color: var(--text-dim);
+  }
+  .marker::before { content: ""; width: 4px; height: 4px; border-radius: 50%; background: var(--text-faint); }
+  .marker .time { color: var(--text-faint); font-variant-numeric: tabular-nums; }
+
+  table.clips { width: 100%; border-collapse: collapse; margin-top: 20px; }
+  .clips thead th {
+    padding: 0 0 8px; text-align: left;
+    font-size: 9px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase;
+    color: var(--text-faint); border-bottom: 1px solid var(--line);
+  }
+  .clips thead th.num { text-align: right; }
+  .clips tbody td {
+    padding: 7px 0; border-bottom: 1px solid var(--line-soft);
+    color: var(--text-dim); font-size: 11.5px; font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .clips tbody tr:last-child td { border-bottom: 0; }
+  .clips tbody tr { cursor: pointer; }
+  .clips tbody tr.sel td { color: var(--text); }
+  .clips tbody tr.sel td:first-child { box-shadow: inset 2px 0 0 var(--ready); }
+  .clip-name { color: var(--text); }
+  .track-tag {
+    margin-left: 7px; font-size: 8.5px; letter-spacing: .08em;
+    text-transform: uppercase; color: var(--text-faint);
+  }
+  .clips td.num { text-align: right; padding-left: 14px; }
+  .clips thead th:last-child, .clips td.media { padding-left: 20px; }
+  .clips td.media { color: var(--text-faint); }
+
+  .history { list-style: none; margin: 0; padding: 0; }
+  .history li { padding: 11px 0; border-top: 1px solid var(--line-soft); }
+  .history li:first-child { border-top: 0; padding-top: 0; }
+  .history .what { font-size: 12px; line-height: 1.5; color: var(--text-dim); }
+  .history .what b { color: var(--text); font-weight: 500; }
+  .history .detail { margin-top: 2px; font-size: 10.5px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+  .history .opmeta {
+    margin-top: 3px; font-size: 9px; letter-spacing: .06em;
+    text-transform: uppercase; color: var(--text-faint);
+  }
+  .history .opmeta .sep { margin: 0 6px; opacity: .5; }
+  .history .empty { color: var(--text-faint); font-size: 11.5px; }
+
+  .tools { display: flex; align-items: center; gap: 10px; }
+  button.ghost {
+    border: 1px solid var(--line); background: transparent; color: var(--text-dim);
+    padding: 5px 9px; border-radius: 6px;
+    font: 9.5px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    letter-spacing: .08em; text-transform: uppercase; cursor: pointer;
+    transition: color .15s ease, border-color .15s ease;
+  }
+  button.ghost:hover { color: var(--text); border-color: rgba(255, 255, 255, .16); }
+  button.ghost:disabled { opacity: .35; cursor: default; }
+  button.ghost:disabled:hover { color: var(--text-dim); border-color: var(--line); }
+
+  .inspector-head { display: flex; align-items: baseline; gap: 8px; margin: 0 0 14px; }
+  .inspector-head b { font-size: 13px; font-weight: 500; color: var(--text); }
+  .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+  .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+  .field label {
+    font-size: 9px; letter-spacing: .12em; text-transform: uppercase; color: var(--text-faint);
+  }
+  .field input {
+    width: 100%; padding: 6px 8px; border-radius: 6px;
+    border: 1px solid var(--line); background: rgba(255, 255, 255, .025);
+    color: var(--text); font: 11.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+  .field input:focus {
+    outline: none; border-color: rgba(255, 255, 255, .2); background: rgba(255, 255, 255, .045);
+  }
+
+  .flash {
+    position: fixed; right: 24px; bottom: 22px; max-width: 380px;
+    padding: 9px 12px; border-radius: 8px;
+    border: 1px solid rgba(207, 154, 154, .22); background: rgba(26, 17, 17, .94);
+    color: var(--error); font-size: 11px; line-height: 1.45;
+    box-shadow: 0 18px 50px rgba(0, 0, 0, .4);
+  }
+  .flash[hidden] { display: none; }
+
+  textarea#agentPrompt {
+    width: 100%; min-height: 66px; resize: vertical; box-sizing: border-box;
+    padding: 9px 10px; border-radius: 8px; border: 1px solid var(--line);
+    background: rgba(255, 255, 255, .025); color: var(--text);
+    font: 12px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  textarea#agentPrompt::placeholder { color: var(--text-faint); }
+  textarea#agentPrompt:focus {
+    outline: none; border-color: rgba(255, 255, 255, .2); background: rgba(255, 255, 255, .04);
+  }
+  .agent-controls { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  button.primary {
+    border: 1px solid rgba(169, 194, 173, .38); background: rgba(169, 194, 173, .11);
+    color: #dfe8e0; padding: 6px 11px; border-radius: 6px;
+    font: 9.5px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    letter-spacing: .08em; text-transform: uppercase; cursor: pointer;
+    transition: background .15s ease, border-color .15s ease;
+  }
+  button.primary:hover { background: rgba(169, 194, 173, .18); border-color: rgba(169, 194, 173, .55); }
+  button.primary:disabled { opacity: .35; cursor: default; }
+  .agent-events {
+    list-style: none; margin: 14px 0 0; padding: 0;
+    max-height: 190px; overflow-y: auto;
+  }
+  .agent-events[hidden] { display: none; }
+  .agent-events li {
+    display: flex; align-items: baseline; gap: 8px;
+    padding: 5px 0; border-top: 1px solid var(--line-soft);
+    font-size: 10.5px; line-height: 1.4;
+  }
+  .agent-events li:first-child { border-top: 0; }
+  .agent-events .step {
+    width: 16px; flex: none; text-align: right;
+    color: var(--text-faint); font-variant-numeric: tabular-nums;
+  }
+  .agent-events .tool {
+    flex: none; color: var(--text);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px;
+  }
+  .agent-events .args {
+    min-width: 0; color: var(--text-faint); overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap;
+  }
+  .agent-events li.bad .tool { color: var(--error); }
+  .approval {
+    margin-top: 14px; padding: 12px 13px; border-radius: 9px;
+    border: 1px solid rgba(207, 183, 143, .24); background: rgba(207, 183, 143, .05);
+  }
+  .approval[hidden] { display: none; }
+  .approval .kicker {
+    font-size: 9px; letter-spacing: .13em; text-transform: uppercase; color: var(--warn);
+  }
+  .approval .what { margin-top: 6px; font-size: 12px; color: var(--text); }
+  .approval .what b { font-weight: 500; }
+  .approval .detail {
+    margin-top: 4px; font-size: 10px; color: var(--text-faint);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    overflow-wrap: anywhere;
+  }
+  .agent-note { margin-top: 13px; font-size: 12px; line-height: 1.55; color: var(--text-dim); }
+  .agent-note[hidden] { display: none; }
+  .agent-note.error { color: var(--error); }
+  .agent-note .code {
+    display: block; margin-bottom: 2px; font-size: 9.5px; letter-spacing: .05em;
+    text-transform: uppercase; color: var(--text-faint);
+  }
+  textarea#noteText {
+    width: 100%; min-height: 44px; resize: vertical; box-sizing: border-box;
+    padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line);
+    background: rgba(255, 255, 255, .025); color: var(--text);
+    font: 11.5px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  textarea#noteText::placeholder { color: var(--text-faint); }
+  textarea#noteText:focus {
+    outline: none; border-color: rgba(255, 255, 255, .2); background: rgba(255, 255, 255, .04);
+  }
+  .notes { list-style: none; margin: 14px 0 0; padding: 0; max-height: 230px; overflow-y: auto; }
+  .notes li { padding: 9px 0; border-top: 1px solid var(--line-soft); }
+  .notes li:first-child { border-top: 0; padding-top: 0; }
+  .notes .empty { color: var(--text-faint); font-size: 11.5px; }
+  .notes .when {
+    border: 0; background: none; padding: 0; cursor: pointer;
+    color: var(--text-faint); font: 10px ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums; border-bottom: 1px dotted rgba(255, 255, 255, .18);
+  }
+  .notes .when:hover { color: var(--text); }
+  .notes .body { margin-top: 4px; font-size: 11.5px; line-height: 1.5; color: var(--text-dim); }
+  .notes li.resolved .body { color: var(--text-faint); opacity: .65; }
+  .notes .meta {
+    display: flex; align-items: center; gap: 10px; margin-top: 4px;
+    font-size: 9px; letter-spacing: .06em; text-transform: uppercase; color: var(--text-faint);
+  }
+  .notes .meta button.link {
+    border: 0; background: none; padding: 0; cursor: pointer;
+    color: var(--text-faint); font: 9px/1 -apple-system, BlinkMacSystemFont, sans-serif;
+    letter-spacing: .06em; text-transform: uppercase;
+  }
+  .notes .meta button.link:hover { color: var(--text); }
+
+  footer {
+    display: flex; align-items: baseline; justify-content: space-between;
+    gap: 20px; margin-top: 48px; padding-top: 16px;
+    border-top: 1px solid var(--line);
+    color: var(--text-faint); font-size: 10px; letter-spacing: .03em;
+  }
+  .path {
+    max-width: 60%; overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap; direction: ltr;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9.5px;
+  }
+
+  @media (max-width: 980px) {
+    .shell { padding: 0 22px 40px; }
+    .topbar { height: 58px; }
+    main { grid-template-columns: 1fr; gap: 34px; padding-top: 28px; }
+    .rail { border-top: 1px solid var(--line); padding-top: 30px; }
+    h1 { font-size: 23px; }
+    .issues { margin-top: 18px; }
+  }
+  @media (max-width: 520px) {
+    .under { flex-direction: column; gap: 3px; }
+    footer { flex-direction: column; gap: 6px; }
+    .path { max-width: 100%; text-align: left; }
+  }
 </style>
 </head>
 <body>
-<header>
-  <div>
-    <h1 id="name">rein</h1>
-    <div class="muted" id="meta"></div>
-  </div>
-  <span id="badge">loading</span>
-</header>
-<main>
-  <section>
-    <div class="player">
-      <video id="video" controls muted loop playsinline></video>
-      <div class="statusline" id="status">—</div>
-    </div>
-    <ul class="issuelist" id="issues"></ul>
-  </section>
-  <aside>
-    <section>
-      <h2>Timeline</h2>
-      <div id="timeline" class="muted">no timeline yet</div>
+<div class="shell">
+  <header class="topbar">
+    <div class="brand"><span class="mark"></span><b>rein</b><em>preview</em></div>
+    <span id="badge" class="badge"><i class="dot"></i><span id="badgeText">Loading</span></span>
+  </header>
+
+  <main>
+    <section class="stage">
+      <div class="intro">
+        <h1 id="name">rein</h1>
+        <div class="meta" id="meta"></div>
+      </div>
+      <div class="player">
+        <video id="video" controls muted loop playsinline></video>
+      </div>
+      <div class="under">
+        <span id="status">Waiting for the first render</span>
+        <span class="quality">360p proxy</span>
+      </div>
+      <ul class="issues" id="issues" hidden></ul>
     </section>
-    <section>
-      <h2>Recent edits</h2>
-      <div id="ops" class="muted">no edits recorded</div>
-    </section>
-  </aside>
-</main>
+
+    <aside class="rail">
+      <section class="block" id="agentBlock">
+        <div class="label-row"><h2>Agent</h2><span class="hint" id="agentMeta"></span></div>
+        <textarea id="agentPrompt" rows="3" placeholder="Tell rein what to edit. It reads the transcript and timeline, then proposes edits you can approve."></textarea>
+        <div class="agent-controls">
+          <button class="primary" id="agentRun" type="button">Run agent</button>
+          <button class="ghost" id="agentStop" type="button" hidden>Stop</button>
+          <span class="hint" id="agentStatus"></span>
+        </div>
+        <ol class="agent-events" id="agentEvents" hidden></ol>
+        <div class="approval" id="approval" hidden>
+          <div class="kicker">Review edit</div>
+          <div class="what" id="approvalWhat"></div>
+          <div class="detail" id="approvalDetail"></div>
+          <div class="agent-controls">
+            <button class="primary" type="button" data-decision="y">Apply</button>
+            <button class="ghost" type="button" data-decision="n">Decline</button>
+            <button class="ghost" type="button" data-decision="a">Apply all</button>
+            <button class="ghost" type="button" data-decision="stop">Stop</button>
+          </div>
+        </div>
+        <div class="agent-note" id="agentNote" hidden></div>
+      </section>
+      <section class="block">
+        <div class="label-row">
+          <h2>Timeline</h2>
+          <span class="tools">
+            <span class="hint" id="duration"></span>
+            <button class="ghost" id="tightenBtn" type="button"
+                    title="Cut the indexed pauses out of the selected clip, or out of the whole picture track">
+              Cut pauses
+            </button>
+          </span>
+        </div>
+        <div class="timeline">
+          <div class="ruler" id="ruler"></div>
+          <div id="tracks"></div>
+          <div class="markers" id="markers" hidden></div>
+        </div>
+        <table class="clips" id="clips"></table>
+      </section>
+      <section class="block" id="inspector" hidden>
+        <div class="label-row">
+          <h2>Inspector</h2>
+          <button class="ghost" id="removeBtn" type="button">Remove</button>
+        </div>
+        <div class="inspector-head">
+          <b id="inspName"></b>
+          <span class="track-tag" id="inspTrack"></span>
+          <span class="hint" id="inspMedia"></span>
+        </div>
+        <div class="fields" id="fields"></div>
+      </section>
+      <section class="block">
+        <div class="label-row"><h2>Notes</h2><span class="hint" id="notesCount"></span></div>
+        <textarea id="noteText" rows="2" placeholder="Review note at the current playhead"></textarea>
+        <div class="agent-controls">
+          <button class="ghost" id="noteAdd" type="button">Add note</button>
+          <span class="hint">visible to the agent</span>
+        </div>
+        <ol class="notes" id="notes"></ol>
+      </section>
+      <section class="block">
+        <div class="label-row">
+          <h2>History</h2>
+          <span class="tools">
+            <span class="hint" id="historyCount"></span>
+            <button class="ghost" id="undoBtn" type="button" disabled>Undo</button>
+          </span>
+        </div>
+        <ol class="history" id="ops"></ol>
+      </section>
+    </aside>
+  </main>
+
+  <footer>
+    <span>rein preview &middot; localhost &middot; every edit is logged</span>
+    <span class="path" id="path"></span>
+  </footer>
+  <div class="flash" id="flash" hidden></div>
+</div>
 <script>
 let videoUrl = null;
 let posterUrl = null;
+let lastRendered = null;
+let latest = null;
+let selected = null;
+let drag = null;
+const params = new URLSearchParams(location.search);
+let pendingSelection = params.get("clip")
+  ? {clip: params.get("clip"), track: params.get("track")}
+  : null;
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -491,6 +1128,80 @@ function fmt(value) {
   return Number(value).toFixed(3) + "s";
 }
 
+function fmtAnchor(value) {
+  if (typeof value === "number") return fmt(value);
+  return value === undefined || value === null ? "" : String(value);
+}
+
+function clipId(args) {
+  return args.clip_id || (args.clip && args.clip.id) || "clip";
+}
+
+function describe(op) {
+  const a = op.args || {};
+  if (op.op === "trim_clip") {
+    const parts = [];
+    if (a.source_in !== undefined) parts.push("in " + fmtAnchor(a.source_in));
+    if (a.source_out !== undefined) parts.push("out " + fmtAnchor(a.source_out));
+    return {verb: "Trimmed", subject: clipId(a), detail: parts.join("  \u00b7  ")};
+  }
+  if (op.op === "add_clip") {
+    const clip = a.clip || {};
+    const parts = [];
+    if (a.track) parts.push("on " + a.track);
+    if (clip.timeline_start !== undefined) parts.push("at " + fmtAnchor(clip.timeline_start));
+    if (clip.media) parts.push("media " + clip.media);
+    return {verb: "Added", subject: clip.id || "clip", detail: parts.join("  \u00b7  ")};
+  }
+  if (op.op === "trim_head") {
+    const parts = [];
+    if (a.source_in !== undefined) parts.push("in " + fmtAnchor(a.source_in));
+    if (a.timeline_start !== undefined) parts.push("start " + fmtAnchor(a.timeline_start));
+    return {verb: "Trimmed head of", subject: clipId(a), detail: parts.join("  \u00b7  ")};
+  }
+  if (op.op === "move_clip") {
+    return {verb: "Moved", subject: clipId(a), detail: "to " + fmtAnchor(a.timeline_start)};
+  }
+  if (op.op === "remove_clip") {
+    return {verb: "Removed", subject: clipId(a), detail: a.track ? "from " + a.track : ""};
+  }
+  if (op.op === "set_speed") {
+    return {verb: "Sped", subject: clipId(a), detail: a.speed + "x"};
+  }
+  if (op.op === "set_audio") {
+    return {verb: "Adjusted", subject: clipId(a), detail: "gain " + a.gain_db + " dB"};
+  }
+  if (op.op === "set_fade") {
+    const parts = [];
+    if (a.fade_in !== undefined) parts.push("in " + a.fade_in + "s");
+    if (a.fade_out !== undefined) parts.push("out " + a.fade_out + "s");
+    return {verb: "Faded", subject: clipId(a), detail: parts.join("  \u00b7  ")};
+  }
+  if (op.op === "set_duck") {
+    const parts = [];
+    if (a.duck_db !== undefined) parts.push(a.duck_db + " dB under speech");
+    if (a.duck_pad !== undefined) parts.push("pad " + a.duck_pad + "s");
+    return {verb: "Ducked", subject: clipId(a), detail: parts.join("  \u00b7  ")};
+  }
+  if (op.op === "replace_clips") {
+    const count = (a.clips || []).length;
+    const noun = count === 1 ? "clip" : "clips";
+    return {verb: "Rewrote", subject: a.track || "track", detail: count + " " + noun};
+  }
+  if (op.op === "set_markers") {
+    const markers = (a.markers || []).map(m => (m.name || "marker") + " @ " + fmtAnchor(m.at));
+    return {verb: "Set", subject: "markers", detail: markers.join("  \u00b7  ")};
+  }
+  return {verb: "Applied", subject: op.op || "edit", detail: ""};
+}
+
+function opTime(ts) {
+  if (!ts) return "";
+  const date = new Date(ts);
+  if (Number.isNaN(date.getTime())) return String(ts).slice(11, 16);
+  return date.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+}
+
 function renderIssues(s) {
   const list = document.getElementById("issues");
   list.replaceChildren();
@@ -498,76 +1209,301 @@ function renderIssues(s) {
     ...s.issues.errors.map(i => ({...i, severity: "error"})),
     ...s.issues.warnings.map(i => ({...i, severity: "warning"})),
   ];
+  list.hidden = all.length === 0;
   for (const issue of all) {
     const li = el("li", issue.severity === "warning" ? "warn" : "");
-    li.append(el("code", null, issue.code + "  "), el("span", null, issue.message));
-    if (issue.path) li.append(el("div", "hint", issue.path + (issue.hint ? " — " + issue.hint : "")));
+    li.append(el("code", "code", issue.code), el("span", null, issue.message));
+    if (issue.path) li.append(el("div", "hint", issue.path + (issue.hint ? " \u2014 " + issue.hint : "")));
     else if (issue.hint) li.append(el("div", "hint", issue.hint));
     list.append(li);
   }
 }
 
 function renderTimeline(s) {
-  const host = document.getElementById("timeline");
-  host.replaceChildren();
-  if (!s.timeline) { host.className = "muted"; host.textContent = "no timeline"; return; }
-  host.className = "";
-  const table = el("table");
+  const ruler = document.getElementById("ruler");
+  const tracks = document.getElementById("tracks");
+  const markersHost = document.getElementById("markers");
+  const table = document.getElementById("clips");
+  const durationLabel = document.getElementById("duration");
+  ruler.replaceChildren();
+  tracks.replaceChildren();
+  markersHost.replaceChildren();
+  table.replaceChildren();
+
+  if (!s.timeline) {
+    durationLabel.textContent = "";
+    table.hidden = true;
+    return;
+  }
+  table.hidden = false;
+  const duration = s.timeline.duration || 0;
+  let clipCount = 0;
+  for (const track of s.timeline.tracks) clipCount += track.clips.length;
+  durationLabel.textContent = fmt(duration) + "  \u00b7  " + clipCount + " clips";
+
+  [0, 0.5, 1].forEach((fraction, index) => {
+    const tick = el("span", index === 0 ? "first" : index === 2 ? "last" : "", fmt(duration * fraction));
+    tick.style.left = (fraction * 100) + "%";
+    ruler.append(tick);
+  });
+
+  for (const track of s.timeline.tracks) {
+    const row = el("div", "track-row");
+    row.append(el("div", "track-label", track.id));
+    const lane = el("div", "lane");
+    for (const clip of track.clips) {
+      const left = duration ? (clip.start / duration) * 100 : 0;
+      const width = duration ? ((clip.end - clip.start) / duration) * 100 : 0;
+      const chosen = selected && selected.track === track.id && selected.clip === clip.id;
+      const block = el("div", "clip" + (track.kind === "audio" ? " audio" : "") + (chosen ? " sel" : ""), clip.id);
+      block.style.left = left + "%";
+      block.style.width = width + "%";
+      block.title = clip.id + "  \u00b7  " + fmt(clip.start) + "\u2013" + fmt(clip.end) + "  \u00b7  media " + clip.media + ((clip.speed || 1) === 1 ? "" : "  \u00b7  " + Number(clip.speed).toFixed(2) + "x");
+      block.dataset.track = track.id;
+      block.dataset.clip = clip.id;
+      block.append(el("span", "edge l"), el("span", "edge r"));
+      const visible = Math.max(.0001, clip.end - clip.start);
+      for (const [key, side] of [["fade_in", "in"], ["fade_out", "out"]]) {
+        const seconds = Number(clip[key] || 0);
+        if (seconds <= 0) continue;
+        const ramp = el("span", "fade " + side);
+        ramp.style.width = Math.min(100, (seconds / visible) * 100) + "%";
+        ramp.title = "fade " + side + " " + seconds.toFixed(3) + "s";
+        block.append(ramp);
+      }
+      const ducked = Number(clip.duck_db || 0);
+      if (ducked < 0) {
+        const pad = Number(clip.duck_pad || 0);
+        for (const window of s.speech || []) {
+          const lo = Math.max(clip.start, window[0] - pad);
+          const hi = Math.min(clip.end, window[1] + pad);
+          if (hi - lo <= 0) continue;
+          const band = el("span", "duck");
+          band.style.left = (((lo - clip.start) / visible) * 100) + "%";
+          band.style.width = (((hi - lo) / visible) * 100) + "%";
+          band.title = "ducked " + ducked.toFixed(1) + " dB  \u00b7  " + fmt(lo) + "\u2013" + fmt(hi);
+          block.append(band);
+        }
+      }
+      const grid = (s.beats || {})[clip.media];
+      if (grid && grid.times) {
+        const span = Math.max(.0001, clip.end - clip.start);
+        for (const beat of grid.times) {
+          if (beat < clip.source_in || beat >= clip.source_out) continue;
+          const tick = el("span", "beat");
+          tick.style.left = (((beat - clip.source_in) / (clip.speed || 1)) / span * 100) + "%";
+          tick.title = "beat " + Math.round(grid.bpm) + " bpm \u00b7 source " + fmt(beat);
+          block.append(tick);
+        }
+      }
+      block.addEventListener("pointerdown", (event) => beginDrag(event, track, clip, lane));
+      lane.append(block);
+    }
+    row.append(lane);
+    tracks.append(row);
+  }
+
+  const markers = Object.entries(s.timeline.markers || {});
+  markersHost.hidden = markers.length === 0;
+  for (const [name, at] of markers) {
+    const chip = el("span", "marker");
+    chip.append(el("span", null, name), el("span", "time", fmt(at)));
+    markersHost.append(chip);
+  }
+
+  const thead = el("thead");
   const head = el("tr");
-  head.append(el("th", null, "track"), el("th", null, "clip"), el("th", null, "in"),
-              el("th", null, "out"), el("th", null, "media"));
-  table.append(head);
+  ["Clip", "Start", "End", "Speed", "Media"].forEach((label, index) => {
+    head.append(el("th", index > 0 && index < 4 ? "num" : "", label));
+  });
+  thead.append(head);
+  table.append(thead);
+
+  const tbody = el("tbody");
   for (const track of s.timeline.tracks) {
     for (const clip of track.clips) {
       const row = el("tr");
+      const name = el("td");
+      name.append(el("span", "clip-name", clip.id), el("span", "track-tag", track.id));
       row.append(
-        el("td", track.kind === "audio" ? "audio" : "track", track.id),
-        el("td", null, clip.id),
+        name,
         el("td", "num", fmt(clip.start)),
         el("td", "num", fmt(clip.end)),
-        el("td", null, clip.media),
+        el("td", "num", (Number(clip.speed || 1).toFixed(2) + "x")),
+        el("td", "media", clip.media),
       );
-      table.append(row);
+      if (selected && selected.track === track.id && selected.clip === clip.id) {
+        row.className = "sel";
+      }
+      row.dataset.track = track.id;
+      row.dataset.clip = clip.id;
+      row.addEventListener("click", () => select(track.id, clip.id));
+      tbody.append(row);
     }
   }
-  host.append(table);
-  const markers = Object.entries(s.timeline.markers || {});
-  if (markers.length) {
-    const line = el("div", "markers", "markers: " + markers.map(([n, t]) => n + "@" + fmt(t)).join("  "));
-    host.append(line);
+  table.append(tbody);
+}
+
+function compactArgs(args) {
+  const text = JSON.stringify(args || {});
+  return text.length > 96 ? text.slice(0, 93) + "\u2026" : text;
+}
+
+function renderAgent(s) {
+  const a = s.agent || {status: "idle", events: []};
+  const running = a.status === "running" || a.status === "waiting";
+  const run = document.getElementById("agentRun");
+  run.disabled = running;
+  run.textContent = running ? "Running" : "Run agent";
+  document.getElementById("agentStop").hidden = !running;
+  document.getElementById("agentMeta").textContent = a.model || "";
+  const labels = {
+    running: "Working",
+    waiting: "Waiting for your approval",
+    done: "Done",
+    error: "Failed",
+    stopped: "Stopped",
+  };
+  document.getElementById("agentStatus").textContent = labels[a.status] || "";
+
+  const events = document.getElementById("agentEvents");
+  const list = a.events || [];
+  events.hidden = list.length === 0;
+  events.replaceChildren();
+  for (const event of list) {
+    const item = el("li", event.ok ? "" : "bad");
+    item.append(
+      el("span", "step", event.step ?? ""),
+      el("span", "tool", event.tool || ""),
+      el("span", "args", compactArgs(event.args)),
+    );
+    item.title = JSON.stringify(event.args || {});
+    events.append(item);
+  }
+  events.scrollTop = events.scrollHeight;
+
+  const approval = document.getElementById("approval");
+  approval.hidden = !a.pending;
+  if (a.pending) {
+    const described = describe({op: a.pending.op, args: a.pending.args || {}});
+    const what = document.getElementById("approvalWhat");
+    what.replaceChildren(
+      document.createTextNode(described.verb + " "),
+      el("b", null, described.subject),
+    );
+    if (described.detail) what.append(document.createTextNode("  \u00b7  " + described.detail));
+    document.getElementById("approvalDetail").textContent = compactArgs(a.pending.args);
+  }
+
+  const note = document.getElementById("agentNote");
+  if (a.error) {
+    note.hidden = false;
+    note.className = "agent-note error";
+    note.replaceChildren(
+      el("span", "code", a.error.code || "error"),
+      document.createTextNode(a.error.message || ""),
+    );
+    if (a.error.hint) note.append(el("div", "hint", a.error.hint));
+  } else if (a.summary) {
+    note.hidden = false;
+    note.className = "agent-note";
+    note.textContent = a.summary;
+  } else {
+    note.hidden = true;
+    note.textContent = "";
+  }
+}
+
+function renderNotes(s) {
+  const host = document.getElementById("notes");
+  const notes = s.comments || [];
+  const open = notes.filter((note) => !note.resolved).length;
+  document.getElementById("notesCount").textContent = open
+    ? open + " open"
+    : notes.length ? notes.length + " resolved" : "";
+  host.replaceChildren();
+  if (!notes.length) {
+    host.append(el("li", "empty", "No review notes"));
+    return;
+  }
+  for (const note of [...notes].sort((a, b) => a.at - b.at)) {
+    const item = el("li", note.resolved ? "resolved" : "");
+    const when = el("button", "when", fmt(note.at));
+    when.title = "Seek to this time";
+    when.addEventListener("click", () => {
+      const video = document.getElementById("video");
+      video.currentTime = note.at;
+    });
+    item.append(when, el("div", "body", note.text));
+    const meta = el("div", "meta");
+    meta.append(el("span", null, note.author || "human"));
+    const toggle = el("button", "link", note.resolved ? "Reopen" : "Resolve");
+    toggle.addEventListener("click", () => {
+      postJson("/api/comment/resolve", {id: note.id, resolved: !note.resolved})
+        .then(() => fetchState().catch(() => {}));
+    });
+    meta.append(toggle);
+    item.append(meta);
+    host.append(item);
   }
 }
 
 function renderOps(s) {
   const host = document.getElementById("ops");
   host.replaceChildren();
-  if (!s.ops.length) { host.className = "muted"; host.textContent = "no edits recorded"; return; }
-  host.className = "";
+  document.getElementById("undoBtn").disabled = s.ops.length === 0;
+  document.getElementById("historyCount").textContent = s.ops.length
+    ? s.ops.length + (s.ops.length === 1 ? " entry" : " entries")
+    : "";
+  if (!s.ops.length) {
+    host.append(el("li", "empty", "No edits recorded"));
+    return;
+  }
   for (const op of s.ops) {
-    const box = el("div", "op");
-    const head = el("div");
-    head.append(
-      el("span", "who" + (op.author === "human" ? " human" : ""), op.author || "?"),
-      el("span", null, "  #" + op.seq + "  " + op.op),
-    );
-    box.append(head, el("pre", null, JSON.stringify(op.args)));
-    host.append(box);
+    const li = el("li");
+    const described = describe(op);
+    const what = el("div", "what");
+    if (op.note) {
+      what.append(document.createTextNode(op.note[0].toUpperCase() + op.note.slice(1)));
+    } else {
+      what.append(document.createTextNode(described.verb + " "), el("b", null, described.subject));
+    }
+    li.append(what);
+    if (!op.note && described.detail) li.append(el("div", "detail", described.detail));
+    const meta = el("div", "opmeta");
+    meta.append(el("span", null, op.author || "system"));
+    meta.append(el("span", "sep", "\u00b7"), el("span", null, "#" + (op.seq ?? "?")), el("span", "sep", "\u00b7"), el("span", null, opTime(op.ts)));
+    li.append(meta);
+    li.title = JSON.stringify(op.args || {});
+    host.append(li);
   }
 }
 
 function renderPreview(s) {
-  const badge = document.getElementById("badge");
-  const status = document.getElementById("status");
   const preview = s.preview;
-  badge.className = preview.status;
-  badge.textContent = preview.status;
-  let text = "";
-  if (preview.status === "rendering") text = "rendering a fresh proxy…";
-  else if (preview.status === "ready") text = "proxy render is current";
-  else if (preview.status === "error") text = "render failed: " + preview.error;
-  else if (preview.status === "invalid") text = "project has validation errors";
-  if (preview.stale && preview.status !== "ready") text += " (showing the previous render)";
+  const badge = document.getElementById("badge");
+  const badgeText = document.getElementById("badgeText");
+  const status = document.getElementById("status");
+  const labels = {ready: "Ready", rendering: "Rendering", error: "Error", invalid: "Invalid", idle: "Idle"};
+  badge.className = "badge " + preview.status;
+  badgeText.textContent = labels[preview.status] || preview.status;
+
+  let text;
+  if (preview.status === "rendering") {
+    text = preview.stale ? "Refreshing \u00b7 showing the previous render" : "Rendering a fresh proxy";
+  } else if (preview.status === "ready") {
+    text = "Up to date";
+  } else if (preview.status === "error") {
+    const first = (preview.error || "").split(String.fromCharCode(10))[0];
+    text = "Render failed" + (first ? " \u2014 " + first : "");
+  } else if (preview.status === "invalid") {
+    text = "Timeline has errors";
+  } else {
+    text = "Waiting for the first render";
+  }
   status.textContent = text;
+  status.title = preview.error || "";
+  status.classList.toggle("error", preview.status === "error" || preview.status === "invalid");
 
   const video = document.getElementById("video");
   if (preview.poster && preview.poster !== posterUrl) {
@@ -582,29 +1518,416 @@ function renderPreview(s) {
 }
 
 function render(s) {
+  latest = s;
   document.getElementById("name").textContent = s.project.name || "rein";
   const bits = [];
   if (s.project.fps) bits.push(s.project.fps + " fps");
-  if (s.project.width) bits.push(s.project.width + "×" + s.project.height);
+  if (s.project.width) bits.push(s.project.width + " \u00d7 " + s.project.height);
   if (s.project.duration !== undefined) bits.push(fmt(s.project.duration));
-  document.getElementById("meta").textContent =
-    (bits.length ? bits.join("  ·  ") + "  ·  " : "") + s.project.path;
+  if (s.timeline) {
+    const tracks = s.timeline.tracks.length;
+    bits.push(tracks + (tracks === 1 ? " track" : " tracks"));
+  }
+  document.getElementById("meta").textContent = bits.join("   \u00b7   ");
+  const path = document.getElementById("path");
+  path.textContent = s.project.path || "";
+  path.title = s.project.path || "";
   renderPreview(s);
   renderIssues(s);
   renderTimeline(s);
   renderOps(s);
+  renderAgent(s);
+  renderNotes(s);
+  renderInspector();
+  if (pendingSelection && s.timeline) {
+    const wanted = pendingSelection;
+    pendingSelection = null;
+    for (const track of s.timeline.tracks) {
+      if (wanted.track && track.id !== wanted.track) continue;
+      if (track.clips.some((clip) => clip.id === wanted.clip)) {
+        select(track.id, wanted.clip);
+        break;
+      }
+    }
+  }
+}
+
+function frames(seconds, fps) {
+  return Math.max(0, Math.round(seconds * fps)) + "f";
+}
+
+let flashTimer = null;
+function flash(message) {
+  const node = document.getElementById("flash");
+  clearTimeout(flashTimer);
+  if (!message) {
+    node.hidden = true;
+    node.textContent = "";
+    return;
+  }
+  node.textContent = message;
+  node.hidden = false;
+  flashTimer = setTimeout(() => { node.hidden = true; }, 6000);
+}
+
+async function postEdit(path, payload) {
+  let result;
+  try {
+    const response = await fetch(path, {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(payload),
+    });
+    result = await response.json();
+  } catch (error) {
+    flash("edit failed \u00b7 " + error.message);
+    lastRendered = null;
+    return false;
+  }
+  lastRendered = null;
+  if (!result.ok) {
+    const issue = result.error || {};
+    const code = issue.code || "refused";
+    flash(code + (issue.message ? " \u00b7 " + issue.message : ""));
+    return false;
+  }
+  flash(null);
+  return true;
+}
+
+function select(trackId, clipId) {
+  selected = {track: trackId, clip: clipId};
+  syncSelection();
+  renderInspector();
+}
+
+function syncSelection() {
+  const match = (node) => !!selected && node.dataset.track === selected.track && node.dataset.clip === selected.clip;
+  for (const bar of document.querySelectorAll(".lane .clip")) {
+    bar.classList.toggle("sel", match(bar));
+  }
+  for (const row of document.querySelectorAll(".clips tbody tr")) {
+    row.classList.toggle("sel", match(row));
+  }
+}
+
+function addField(host, label, value, step, commit, decimals = 3) {
+  const field = el("div", "field");
+  field.append(el("label", null, label));
+  const input = el("input");
+  input.type = "number";
+  input.step = "any";
+  input.value = Number(value).toFixed(decimals);
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") input.blur();
+  });
+  input.addEventListener("change", () => {
+    const next = Number(input.value);
+    if (!Number.isFinite(next) || Math.abs(next - Number(value)) < step / 2) {
+      input.value = Number(value).toFixed(decimals);
+      return;
+    }
+    commit(next).then((ok) => {
+      if (!ok) input.value = Number(value).toFixed(decimals);
+    });
+  });
+  field.append(input);
+  host.append(field);
+}
+
+function renderInspector() {
+  const block = document.getElementById("inspector");
+  const fields = document.getElementById("fields");
+  if (!latest || !latest.timeline || !selected) {
+    block.hidden = true;
+    return;
+  }
+  const track = latest.timeline.tracks.find((entry) => entry.id === selected.track);
+  const clip = track && track.clips.find((entry) => entry.id === selected.clip);
+  if (!clip) {
+    selected = null;
+    block.hidden = true;
+    return;
+  }
+  block.hidden = false;
+  document.getElementById("inspName").textContent = clip.id;
+  document.getElementById("inspTrack").textContent = track.id;
+  document.getElementById("inspMedia").textContent = clip.media;
+
+  const fps = latest.timeline.fps || 30;
+  const step = 1 / fps;
+  const speed = Number(clip.speed || 1);
+  fields.replaceChildren();
+  const edit = (body) => postEdit("/api/edit", body).then((ok) => {
+    fetchState().catch(() => {});
+    return ok;
+  });
+  addField(fields, "In", clip.source_in, step, (value) => {
+    const shift = (value - clip.source_in) / speed;
+    return edit({
+      op: "trim_head",
+      args: {
+        track: track.id,
+        clip_id: clip.id,
+        source_in: frames(value, fps),
+        timeline_start: frames(clip.start + shift, fps),
+      },
+    });
+  });
+  addField(fields, "Out", clip.source_out, step, (value) =>
+    edit({
+      op: "trim_clip",
+      args: {track: track.id, clip_id: clip.id, source_out: frames(value, fps)},
+    })
+  );
+  addField(fields, "Start", clip.start, step, (value) =>
+    edit({
+      op: "move_clip",
+      args: {track: track.id, clip_id: clip.id, timeline_start: frames(value, fps)},
+    })
+  );
+  addField(fields, "Speed", speed, .05, (value) =>
+    edit({
+      op: "set_speed",
+      args: {track: track.id, clip_id: clip.id, speed: Math.max(.25, Math.min(8, value))},
+    })
+  , 2);
+  if (track.kind === "audio") {
+    addField(fields, "Gain dB", clip.gain_db ?? 0, 1, (value) =>
+      edit({
+        op: "set_audio",
+        args: {track: track.id, clip_id: clip.id, gain_db: value},
+      })
+    , 1);
+    const duck = (key, value) => edit({
+      op: "set_duck",
+      args: {track: track.id, clip_id: clip.id, [key]: value},
+    });
+    addField(fields, "Duck dB", clip.duck_db ?? 0, 1, (value) =>
+      duck("duck_db", Math.max(-40, Math.min(0, value)))
+    , 1);
+    addField(fields, "Duck pad", clip.duck_pad ?? 0, .05, (value) =>
+      duck("duck_pad", Math.max(0, Math.min(2, value)))
+    );
+  }
+  const fade = (key, value) => edit({
+    op: "set_fade",
+    args: {track: track.id, clip_id: clip.id, [key]: value},
+  });
+  addField(fields, "Fade in", clip.fade_in ?? 0, step, (value) => fade("fade_in", value));
+  addField(fields, "Fade out", clip.fade_out ?? 0, step, (value) => fade("fade_out", value));
+}
+
+function beginDrag(event, track, clip, lane) {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  select(track.id, clip.id);
+  const bar = event.currentTarget;
+  const laneRect = lane.getBoundingClientRect();
+  if (!latest || !latest.timeline || !laneRect.width) return;
+  const duration = latest.timeline.duration || 0;
+  if (!duration) return;
+  const fps = latest.timeline.fps || 30;
+  const startX = event.clientX;
+  const barRect = bar.getBoundingClientRect();
+  const mode = startX - barRect.left < 8 ? "head" : barRect.right - startX < 8 ? "tail" : "body";
+  const speed = Number(clip.speed || 1);
+  const origin = {
+    start: clip.start, end: clip.end, media: clip.media,
+    source_in: clip.source_in, source_out: clip.source_out, speed,
+  };
+  const state = {moved: false, delta: 0};
+  bar.classList.add("dragging");
+  try {
+    bar.setPointerCapture(event.pointerId);
+  } catch (error) {
+    bar.classList.remove("dragging");
+    return;
+  }
+  drag = state;
+  const pxToSec = duration / laneRect.width;
+
+  const onMove = (moveEvent) => {
+    const deltaFrames = Math.round((moveEvent.clientX - startX) * pxToSec * fps);
+    let delta = deltaFrames / fps;
+    const span = origin.end - origin.start;
+    if (mode === "body") {
+      delta = Math.max(delta, -origin.start);
+      bar.style.left = ((origin.start + delta) / duration * 100) + "%";
+    } else if (mode === "head") {
+      const sourceLimit = Math.min(origin.source_in, origin.start * origin.speed);
+      delta = Math.min(Math.max(delta, -sourceLimit), span - 1 / fps);
+      bar.style.left = ((origin.start + delta) / duration * 100) + "%";
+      bar.style.width = ((span - delta) / duration * 100) + "%";
+    } else {
+      delta = Math.max(delta, -(span - 1 / fps));
+      bar.style.width = ((span + delta) / duration * 100) + "%";
+    }
+    state.delta = delta;
+    state.moved = Math.abs(moveEvent.clientX - startX) > 2;
+  };
+
+  const finish = () => {
+    bar.removeEventListener("pointermove", onMove);
+    bar.removeEventListener("pointerup", finish);
+    bar.removeEventListener("pointercancel", finish);
+    bar.removeEventListener("lostpointercapture", finish);
+    bar.classList.remove("dragging");
+    drag = null;
+    if (!state.moved || Math.abs(state.delta) < 1 / fps / 2) return;
+    const delta = state.delta;
+    let edit;
+    if (mode === "body") {
+      edit = {op: "move_clip", args: {
+        track: track.id, clip_id: clip.id,
+        timeline_start: frames(origin.start + delta, fps),
+      }};
+    } else if (mode === "head") {
+      edit = {op: "trim_head", args: {
+        track: track.id, clip_id: clip.id,
+        source_in: frames(origin.source_in + delta * origin.speed, fps),
+        timeline_start: frames(origin.start + delta, fps),
+      }};
+    } else {
+      edit = {op: "trim_clip", args: {
+        track: track.id, clip_id: clip.id,
+        source_out: frames(origin.source_out + delta * origin.speed, fps),
+      }};
+    }
+    postEdit("/api/edit", edit).then(() => fetchState().catch(() => {}));
+  };
+
+  bar.addEventListener("pointermove", onMove);
+  bar.addEventListener("pointerup", finish);
+  bar.addEventListener("pointercancel", finish);
+  bar.addEventListener("lostpointercapture", finish);
+}
+
+async function fetchState() {
+  if (drag && !document.querySelector(".clip.dragging")) drag = null;
+  const response = await fetch("/api/state", {cache: "no-store"});
+  const snapshot = await response.json();
+  const fingerprint = JSON.stringify(snapshot);
+  if (fingerprint !== lastRendered && !drag) {
+    lastRendered = fingerprint;
+    render(snapshot);
+  }
 }
 
 async function tick() {
   try {
-    const response = await fetch("/api/state", {cache: "no-store"});
-    render(await response.json());
+    await fetchState();
   } catch (error) {
-    document.getElementById("badge").className = "error";
-    document.getElementById("badge").textContent = "offline";
+    document.getElementById("badge").className = "badge error";
+    document.getElementById("badgeText").textContent = "Offline";
+    const status = document.getElementById("status");
+    status.textContent = "Preview server not responding";
+    status.classList.add("error");
   }
   setTimeout(tick, 1500);
 }
+
+function pictureTrack() {
+  const tracks = (latest && latest.timeline && latest.timeline.tracks) || [];
+  const pick = tracks.find(t => t.kind === "video") || tracks[0];
+  return pick && pick.clips && pick.clips.length ? pick.id : null;
+}
+
+document.getElementById("undoBtn").addEventListener("click", () => {
+  postEdit("/api/undo", {}).then(() => fetchState().catch(() => {}));
+});
+
+document.getElementById("removeBtn").addEventListener("click", () => {
+  if (!selected) return;
+  const target = selected;
+  postEdit("/api/edit", {op: "remove_clip", args: {track: target.track, clip_id: target.clip}})
+    .then((ok) => {
+      if (ok) selected = null;
+      fetchState().catch(() => {});
+    });
+});
+
+document.getElementById("tightenBtn").addEventListener("click", async () => {
+  const button = document.getElementById("tightenBtn");
+  const body = selected
+    ? {track: selected.track, clip_id: selected.clip}
+    : {track: pictureTrack()};
+  if (!body.track) {
+    flash("nothing to tighten \u00b7 the timeline has no clips");
+    return;
+  }
+  button.disabled = true;
+  const result = await postJson("/api/cut", body);
+  button.disabled = false;
+  if (result.ok) {
+    const cut = result.cut || {};
+    flash(result.note || ("cut " + cut.seconds_removed + " s of dead air on " + cut.track));
+  } else {
+    const issue = result.error || {};
+    flash((issue.code || "refused") + (issue.message ? " \u00b7 " + issue.message : ""));
+  }
+  lastRendered = null;
+  fetchState().catch(() => {});
+});
+
+async function postJson(path, payload) {
+  try {
+    const response = await fetch(path, {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(payload),
+    });
+    return await response.json();
+  } catch (error) {
+    flash("agent request failed \u00b7 " + error.message);
+    return {ok: false};
+  }
+}
+
+document.getElementById("agentRun").addEventListener("click", async () => {
+  const prompt = document.getElementById("agentPrompt").value.trim();
+  if (!prompt) {
+    flash("enter a prompt for the agent first");
+    return;
+  }
+  const result = await postJson("/api/agent", {prompt});
+  if (!result.ok) {
+    const issue = result.error || {};
+    flash((issue.code || "agent") + (issue.message ? " \u00b7 " + issue.message : ""));
+  }
+  fetchState().catch(() => {});
+});
+
+document.getElementById("agentStop").addEventListener("click", () => {
+  postJson("/api/agent/decision", {decision: "stop"}).then(() => fetchState().catch(() => {}));
+});
+
+for (const button of document.querySelectorAll("#approval [data-decision]")) {
+  button.addEventListener("click", () => {
+    postJson("/api/agent/decision", {decision: button.dataset.decision})
+      .then(() => fetchState().catch(() => {}));
+  });
+}
+
+document.getElementById("noteAdd").addEventListener("click", async () => {
+  const box = document.getElementById("noteText");
+  const text = box.value.trim();
+  if (!text) {
+    flash("write a note first");
+    return;
+  }
+  const video = document.getElementById("video");
+  const result = await postJson("/api/comment", {
+    at: Number.isFinite(video.currentTime) ? video.currentTime : 0,
+    text,
+  });
+  if (result.ok) box.value = "";
+  else {
+    const issue = result.error || {};
+    flash((issue.code || "note") + (issue.message ? " \u00b7 " + issue.message : ""));
+  }
+  fetchState().catch(() => {});
+});
 
 tick();
 </script>

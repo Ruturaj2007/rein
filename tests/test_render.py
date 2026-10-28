@@ -1,10 +1,14 @@
+import array
+import copy
 import json
+import math
 import subprocess
+from pathlib import Path
 
 import pytest
 
 from rein.models import Project
-from rein.render import render
+from rein.render import build_command, render
 from rein.validator import validate
 
 PROJECT = {
@@ -101,6 +105,22 @@ def probe_output(path) -> dict:
     return json.loads(result.stdout)
 
 
+def _luma(video, at_s: float) -> float:
+    """Mean luma of one frame, decoded as raw grayscale."""
+    result = subprocess.run(
+        [
+            "ffmpeg", "-hide_banner", "-loglevel", "error",
+            "-ss", str(at_s), "-i", str(video),
+            "-frames:v", "1", "-vf", "format=gray",
+            "-f", "rawvideo", "-",
+        ],
+        capture_output=True,
+        check=True,
+    )
+    pixels = result.stdout
+    return sum(pixels) / len(pixels) if pixels else 0.0
+
+
 def test_render_produces_valid_mp4(media_dir, tmp_path):
     project = Project.model_validate(PROJECT)
     report = validate(project, media_dir)
@@ -125,6 +145,39 @@ def test_render_produces_valid_mp4(media_dir, tmp_path):
     assert (video["width"], video["height"]) == (160, 90)
 
 
+def test_render_reuses_media_audio_across_clips(media_dir, tmp_path):
+    data = copy.deepcopy(PROJECT)
+    data["tracks"][0]["clips"] = [
+        {
+            "kind": "video",
+            "id": "c1",
+            "media": "a",
+            "source_in": "0s",
+            "source_out": "0.5s",
+            "timeline_start": "0s",
+        },
+        {
+            "kind": "video",
+            "id": "c2",
+            "media": "a",
+            "source_in": "0.5s",
+            "source_out": "1s",
+            "timeline_start": "clip:c1.end",
+        },
+    ]
+    project = Project.model_validate(data)
+    report = validate(project, media_dir)
+    assert report.ok, [i.message for i in report.issues]
+    assert report.resolved is not None
+
+    output = tmp_path / "reused.mp4"
+    render(report.resolved, output)
+
+    data = probe_output(output)
+    assert float(data["format"]["duration"]) == pytest.approx(1.0, abs=0.2)
+    assert {"video", "audio"} <= {s["codec_type"] for s in data["streams"]}
+
+
 def test_proxy_render_is_smaller(media_dir, tmp_path):
     project = Project.model_validate(PROJECT)
     report = validate(project, media_dir)
@@ -135,3 +188,156 @@ def test_proxy_render_is_smaller(media_dir, tmp_path):
     video = next(s for s in data["streams"] if s["codec_type"] == "video")
     assert video["height"] == 360
     assert video["width"] == 640
+
+
+def test_render_applies_clip_speed(media_dir, tmp_path):
+    data = copy.deepcopy(PROJECT)
+    data["tracks"][0]["clips"] = [
+        {
+            "kind": "video",
+            "id": "c1",
+            "media": "a",
+            "source_out": "1s",
+            "timeline_start": "0s",
+            "speed": 2,
+        }
+    ]
+    project = Project.model_validate(data)
+    report = validate(project, media_dir)
+    assert report.ok, [i.message for i in report.issues]
+    assert report.resolved.tracks["v1"][0].duration == 5
+
+    output = tmp_path / "fast.mp4"
+    render(report.resolved, output)
+    result = probe_output(output)
+    video = next(s for s in result["streams"] if s["codec_type"] == "video")
+    assert float(video["duration"]) == pytest.approx(0.5, abs=0.2)
+
+
+def test_render_dips_to_black_between_clips(media_dir, tmp_path):
+    data = copy.deepcopy(PROJECT)
+    data["tracks"][0]["clips"][0]["fade_out"] = 0.5
+    data["tracks"][0]["clips"][1]["fade_in"] = 0.5
+    report = validate(Project.model_validate(data), media_dir)
+    assert report.ok, [i.message for i in report.issues]
+
+    output = tmp_path / "faded.mp4"
+    render(report.resolved, output)
+
+    graph = " ".join(build_command(report.resolved, output))
+    assert "fade=t=out:st=0.500:d=0.500" in graph
+    assert "fade=t=in:st=0:d=0.500" in graph
+    assert "afade=t=out:st=0.500:d=0.500" in graph
+
+    # c1 runs 0-1s and c2 1.8-2.8s; each half-second ramp ends fully black.
+    assert _luma(output, 0.2) > 60
+    assert _luma(output, 0.97) < 25
+    assert _luma(output, 1.83) < 25
+    assert _luma(output, 2.7) > 60
+
+
+def _rms(video, at_s: float) -> float:
+    """RMS of a short audio slice, decoded as raw 32-bit mono floats."""
+    result = subprocess.run(
+        [
+            "ffmpeg", "-hide_banner", "-loglevel", "error",
+            "-ss", str(at_s), "-i", str(video),
+            "-t", "0.04", "-ac", "1", "-ar", "48000", "-f", "f32le", "-",
+        ],
+        capture_output=True,
+        check=True,
+    )
+    samples = array.array("f")
+    samples.frombytes(result.stdout[: len(result.stdout) - len(result.stdout) % 4])
+    if not samples:
+        return 0.0
+    return math.sqrt(sum(sample * sample for sample in samples) / len(samples))
+
+
+DUCKED = {
+    "name": "duck-test",
+    "fps": 10,
+    "width": 160,
+    "height": 90,
+    "media": [
+        {"id": "b", "path": "b.mp4", "kind": "video"},
+        {"id": "m", "path": "m.wav", "kind": "audio"},
+    ],
+    "tracks": [
+        {
+            "id": "v1",
+            "kind": "video",
+            "clips": [
+                {"kind": "video", "id": "c1", "media": "b", "source_out": "1s", "timeline_start": "0s"}
+            ],
+        },
+        {
+            "id": "a1",
+            "kind": "audio",
+            "clips": [
+                {
+                    "kind": "audio", "id": "m1", "media": "m",
+                    "gain_db": 0.0, "duck_db": -24, "duck_pad": 0.0,
+                }
+            ],
+        },
+    ],
+}
+
+
+def test_music_duck_is_a_gated_volume_filter(media_dir):
+    report = validate(Project.model_validate(DUCKED), media_dir)
+    assert report.ok, [i.message for i in report.issues]
+
+    graph = " ".join(build_command(report.resolved, Path("out.mp4"), speech=[(2.0, 2.6)]))
+    assert "volume=-24.00dB:enable='between(t,2.000,2.600)'" in graph
+    # without an indexed voice the music simply stays where it is
+    plain = " ".join(build_command(report.resolved, Path("out.mp4")))
+    assert "enable='between" not in plain
+
+
+def test_render_ducks_music_under_speech(tmp_path):
+    """The timeline ends with the picture, so this needs a video as long as the music."""
+    ffmpeg(
+        "-f", "lavfi", "-i", "smptebars=size=160x90:rate=10:duration=4",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-an",
+        str(tmp_path / "sil.mp4"),
+    )
+    ffmpeg(
+        "-f", "lavfi", "-i", "sine=frequency=220:sample_rate=48000:duration=4",
+        "-c:a", "pcm_s16le",
+        str(tmp_path / "tone.wav"),
+    )
+    data = copy.deepcopy(DUCKED)
+    data["media"] = [
+        {"id": "b", "path": "sil.mp4", "kind": "video"},
+        {"id": "m", "path": "tone.wav", "kind": "audio"},
+    ]
+    data["tracks"][0]["clips"][0]["source_out"] = "4s"
+    report = validate(Project.model_validate(data), tmp_path)
+    assert report.ok, [i.message for i in report.issues]
+
+    output = tmp_path / "ducked.mp4"
+    render(report.resolved, output, speech=[(2.0, 2.6)])
+
+    # sil.mp4 carries no audio, so the mix is music alone at every sample point
+    loud, quiet, after = _rms(output, 1.0), _rms(output, 2.3), _rms(output, 3.4)
+    assert loud > 0 and quiet < loud / 4
+    assert after > quiet * 4
+
+
+def test_render_embeds_soft_subtitles(media_dir, tmp_path):
+    project = Project.model_validate(PROJECT)
+    report = validate(project, media_dir)
+    subtitles = tmp_path / "captions.srt"
+    subtitles.write_text(
+        "1\n00:00:00,100 --> 00:00:00,900\nA useful caption.\n",
+        encoding="utf-8",
+    )
+    output = tmp_path / "captioned.mp4"
+    render(report.resolved, output, subtitles=subtitles)
+
+    data = probe_output(output)
+    subtitle = next(s for s in data["streams"] if s["codec_type"] == "subtitle")
+    assert subtitle["codec_name"] == "mov_text"
+    assert subtitle["tags"]["language"] == "eng"

@@ -8,12 +8,15 @@ from pathlib import Path
 
 from . import __version__
 from .agent import AgentError, OpenAIClient, UserAbort, run_agent
+from .captions import build_cues, write_srt
+from .duck import build_windows
 from .indexer import IndexBuildError, index_project
 from .media import MediaError
 from .preview import serve as serve_preview
 from .project import ProjectFileError, load_project
 from .render import RenderError, render
 from .session import EditSession, SessionError, read_log
+from .timeline_tools import ToolBox
 from .timecode import format_time
 from .tools import ToolError, get_overview
 from .validator import Report, validate
@@ -73,6 +76,22 @@ def cmd_validate(args) -> int:
     return 0 if report.ok else 1
 
 
+def _clip_fx(clip) -> str:
+    """What a clip does beyond where it sits: speed, fades, and audio levels."""
+    parts = []
+    if clip.speed != 1.0:
+        parts.append(f"speed {clip.speed:g}x")
+    if clip.fade_in:
+        parts.append(f"fade in {clip.fade_in:g}s")
+    if clip.fade_out:
+        parts.append(f"fade out {clip.fade_out:g}s")
+    if clip.kind == "audio":
+        parts.append(f"gain {clip.gain_db:+.1f} dB")
+        if clip.duck_db:
+            parts.append(f"duck {clip.duck_db:+.1f} dB (pad {clip.duck_pad:g}s)")
+    return f"  {'  '.join(parts)}" if parts else ""
+
+
 def cmd_inspect(args) -> int:
     project, base_dir = _load(args.project)
     report = validate(project, base_dir)
@@ -94,7 +113,7 @@ def cmd_inspect(args) -> int:
                 f"{format_time(clip.timeline_end, timeline.fps):>9} "
                 f"{format_time(clip.duration, timeline.fps):>9}  "
                 f"{clip.media_id} (source {format_time(clip.source_in, timeline.fps)}"
-                f"-{format_time(clip.source_out, timeline.fps)})"
+                f"-{format_time(clip.source_out, timeline.fps)}){_clip_fx(clip)}"
             )
     if timeline.markers:
         print()
@@ -103,6 +122,26 @@ def cmd_inspect(args) -> int:
     for issue in report.warnings:
         print(f"[WARN {issue.code}] {issue.path}: {issue.message}")
     return 0
+
+
+def _duck_windows(project_path: str, report) -> list[tuple[float, float]]:
+    """Speech windows for the render, if any clip asked for ducking."""
+    if not any(
+        clip.duck_db < 0
+        for clips in report.resolved.tracks.values()
+        for clip in clips
+    ):
+        return []
+    windows = build_windows(project_path)
+    if windows:
+        print(f"ducking: {len(windows)} speech windows from the transcript")
+    else:
+        print(
+            "ducking requested but no transcript was found; "
+            "run `rein index` so the music knows when to step back",
+            file=sys.stderr,
+        )
+    return windows
 
 
 def cmd_render(args) -> int:
@@ -114,12 +153,46 @@ def cmd_render(args) -> int:
     for issue in report.warnings:
         print(f"[WARN {issue.code}] {issue.path}: {issue.message}")
     output = Path(args.output) if args.output else Path(args.project).with_suffix(".mp4")
+    subtitles = None
+    if args.captions:
+        try:
+            cues = build_cues(args.project)
+        except ToolError as exc:
+            print(f"captions failed: {exc.code}: {exc.message}", file=sys.stderr)
+            return 1
+        if cues:
+            subtitles = write_srt(cues, Path(args.project).parent / ".rein" / "captions.srt")
+            print(f"captions: {len(cues)} cues -> {subtitles}")
+        else:
+            print("captions: no transcript cues found; rendering without subtitles")
     try:
-        path = render(report.resolved, output, proxy=args.proxy)
+        path = render(
+            report.resolved,
+            output,
+            proxy=args.proxy,
+            subtitles=subtitles,
+            speech=_duck_windows(args.project, report),
+        )
     except RenderError as exc:
         print(f"render failed: {exc}", file=sys.stderr)
         return 1
     print(f"rendered {path}")
+    return 0
+
+
+def cmd_captions(args) -> int:
+    try:
+        cues = build_cues(args.project)
+    except ToolError as exc:
+        print(f"captions failed: {exc.code}: {exc.message}", file=sys.stderr)
+        return 1
+    output = (
+        Path(args.output)
+        if args.output
+        else Path(args.project).parent / ".rein" / "captions.srt"
+    )
+    write_srt(cues, output)
+    print(f"{len(cues)} cues -> {output}")
     return 0
 
 
@@ -128,7 +201,6 @@ def cmd_index(args) -> int:
         summary = index_project(
             args.project,
             force=args.force,
-            captions=not args.no_captions,
             progress=lambda message: print(message, flush=True),
         )
     except (IndexBuildError, MediaError) as exc:
@@ -139,7 +211,7 @@ def cmd_index(args) -> int:
             f"indexed {entry['id']}: {entry['duration_s']}s  "
             f"{entry['words']} words  {entry['shots']} shots  "
             f"{entry['silences']} silences  {entry['chapters']} chapters  "
-            f"{entry['frames']} frames"
+            f"{entry['beats']} beats  {entry['frames']} frames"
         )
     if summary["skipped"]:
         print(f"cached: {', '.join(summary['skipped'])}")
@@ -167,8 +239,14 @@ def _print_timeline_payload(timeline: dict | None) -> None:
     for track in timeline["tracks"]:
         for clip in track["clips"]:
             extra = ""
+            if clip.get("fade_in"):
+                extra += f"  fade in {clip['fade_in']:g}s"
+            if clip.get("fade_out"):
+                extra += f"  fade out {clip['fade_out']:g}s"
             if track["kind"] == "audio":
-                extra = f"  gain {clip['gain_db']:+.1f} dB"
+                extra += f"  gain {clip['gain_db']:+.1f} dB"
+                if clip.get("duck_db"):
+                    extra += f"  duck {clip['duck_db']:+.1f} dB (pad {clip['duck_pad']:g}s)"
             print(
                 f"  {track['id']:<6} {clip['id']:<6} "
                 f"{clip['start']:>7.3f}-{clip['end']:<7.3f}s  "
@@ -270,7 +348,9 @@ def cmd_agent(args) -> int:
             return 1
         output = Path(args.output) if args.output else path.with_suffix(".mp4")
         try:
-            rendered = render(report.resolved, output)
+            rendered = render(
+                report.resolved, output, speech=_duck_windows(args.project, report)
+            )
         except RenderError as exc:
             print(f"render failed: {exc}", file=sys.stderr)
             return 1
@@ -308,8 +388,8 @@ def cmd_undo(args) -> int:
         error = result["error"]
         print(f"undo failed: {error['code']}: {error['message']}", file=sys.stderr)
         return 1
-    args_text = json.dumps(last["args"], ensure_ascii=False)
-    print(f"undid #{last['seq']} {last['op']} ({last['author']}) {args_text}")
+    detail = last.get("note") or json.dumps(last["args"], ensure_ascii=False)
+    print(f"undid #{last['seq']} {last['op']} ({last['author']}) {detail}")
     timeline = result["timeline"]
     clips = sum(len(track["clips"]) for track in timeline["tracks"])
     print(f"timeline: {clips} clips, duration {timeline['duration']:.3f}s")
@@ -323,10 +403,46 @@ def cmd_log(args) -> int:
         return 0
     shown = records[-args.limit :]
     for record in shown:
-        args_text = json.dumps(record["args"], ensure_ascii=False)
-        print(f"#{record['seq']}  {record['ts']}  {record['author']:<5}  {record['op']} {args_text}")
+        detail = record.get("note") or json.dumps(record["args"], ensure_ascii=False)
+        print(f"#{record['seq']}  {record['ts']}  {record['author']:<5}  {record['op']} {detail}")
     if len(records) > len(shown):
         print(f"... {len(records) - len(shown)} earlier edits")
+    return 0
+
+
+def cmd_tighten(args) -> int:
+    path = Path(args.project)
+    session = EditSession(path, author="human")
+    toolbox = ToolBox(path, session, probe_fn=session.probe_fn)
+    result = toolbox.call(
+        "cut_silences",
+        {
+            "track": args.track,
+            "clip_id": args.clip,
+            "min_gap": args.min_gap,
+            "pad": args.pad,
+        },
+    )
+    if not result["ok"]:
+        error = result["error"]
+        print(f"tighten failed: {error['code']}: {error['message']}", file=sys.stderr)
+        if error.get("hint"):
+            print(f"  hint: {error['hint']}", file=sys.stderr)
+        return 1
+    cut = result["cut"]
+    if not cut["clips"]:
+        print(result.get("note") or "nothing cut")
+        return 0
+    for item in cut["clips"]:
+        spans = " ".join(f"{start:.3f}-{end:.3f}s" for start, end in item["removed"])
+        print(
+            f"{item['clip_id']}: {item['segments']} segments left, "
+            f"cut {item['seconds_removed']:.3f}s from [{spans}]"
+        )
+    print(result.get("note") or f"cut {cut['seconds_removed']}s of dead air on {cut['track']}")
+    timeline = result["timeline"]
+    clips = sum(len(track["clips"]) for track in timeline["tracks"])
+    print(f"timeline: {clips} clips, duration {timeline['duration']:.3f}s")
     return 0
 
 
@@ -405,14 +521,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("project")
     p.set_defaults(func=cmd_inspect)
 
-    p = sub.add_parser("index", help="build the media index (transcript, shots, silences, frames)")
+    p = sub.add_parser("index", help="build the media index (transcript, shots, silences, beats, frames)")
     p.add_argument("project")
     p.add_argument("--force", action="store_true", help="re-index media even when unchanged")
-    p.add_argument(
-        "--no-captions",
-        action="store_true",
-        help="skip shot captions (captions are not implemented in v0.2)",
-    )
     p.set_defaults(func=cmd_index)
 
     p = sub.add_parser("digest", help="print the overview digest")
@@ -450,11 +561,27 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("-n", "--limit", type=int, default=10)
     p.set_defaults(func=cmd_log)
 
+    p = sub.add_parser("tighten", help="cut indexed pauses out of a clip or a whole track")
+    p.add_argument("project")
+    p.add_argument("--track", required=True, help="track to tighten, e.g. v1")
+    p.add_argument("--clip", help="only this clip (default: every clip on the track)")
+    p.add_argument("--min-gap", type=float, default=0.4, help="shortest pause to cut, in seconds")
+    p.add_argument("--pad", type=float, default=0.1, help="seconds kept on each side of a pause")
+    p.set_defaults(func=cmd_tighten)
+
     p = sub.add_parser("render", help="render a project to mp4")
     p.add_argument("project")
     p.add_argument("-o", "--output")
     p.add_argument("--proxy", action="store_true", help="fast 360p preview render")
+    p.add_argument(
+        "--captions", action="store_true", help="embed transcript captions as a soft subtitle track"
+    )
     p.set_defaults(func=cmd_render)
+
+    p = sub.add_parser("captions", help="export transcript captions as SRT")
+    p.add_argument("project")
+    p.add_argument("-o", "--output")
+    p.set_defaults(func=cmd_captions)
 
     p = sub.add_parser("demo", help="generate synthetic assets and render a demo edit")
     p.add_argument("--dir", type=Path, default=Path("rein-demo"))

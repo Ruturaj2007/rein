@@ -185,6 +185,21 @@ def validate(
                     f"set timeline_start to {format_time(earlier.timeline_end, resolved.fps)} or later",
                 )
 
+    for clips in resolved.tracks.values():
+        for clip in clips:
+            fades = clip.fade_in + clip.fade_out
+            if fades <= 0:
+                continue
+            fade_frames = int(round(fades * resolved.fps))
+            if fade_frames >= clip.duration:
+                err(
+                    "FADE_TOO_LONG",
+                    f"tracks[{clip.track_id}].clips[{clip.clip_id}]",
+                    f"fade_in + fade_out is {fades:.3f}s but the clip is only "
+                    f"{format_time(clip.duration, resolved.fps)} long",
+                    "shorten the fades or the clip",
+                )
+
     for name, frame in resolved.markers.items():
         if frame > resolved.duration:
             warn(

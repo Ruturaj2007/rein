@@ -1,9 +1,10 @@
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from rein.media import MediaProbe
-from rein.models import Project, Track
+from rein.models import AudioClip, Project, Track, VideoClip
 from rein.validator import validate
 
 PROBES = {
@@ -147,3 +148,44 @@ def test_anchor_errors_surface_as_issues(base_dir):
     project.tracks[0].clips[0].timeline_start = "marker:nope"
     report = validate(project, base_dir, probe_fn=fake_probe)
     assert any(i.code == "UNKNOWN_MARKER" for i in report.errors)
+
+
+def test_fades_inside_the_clip_pass(base_dir):
+    project = make_project()
+    clip = project.tracks[0].clips[0]
+    clip.fade_in, clip.fade_out = 0.4, 0.4
+    report = validate(project, base_dir, probe_fn=fake_probe)
+    assert report.ok, [i.message for i in report.issues]
+
+
+def test_fades_longer_than_the_clip_are_reported(base_dir):
+    project = make_project()
+    clip = project.tracks[0].clips[0]
+    clip.fade_in, clip.fade_out = 0.6, 0.6
+    report = validate(project, base_dir, probe_fn=fake_probe)
+    issue = next(i for i in report.errors if i.code == "FADE_TOO_LONG")
+    assert issue.path == "tracks[v1].clips[c1]"
+    assert issue.hint
+
+
+def test_negative_fade_is_rejected_by_the_schema():
+    clip = {**make_project().tracks[0].clips[0].model_dump(), "fade_in": -0.5}
+    with pytest.raises(ValidationError):
+        VideoClip.model_validate(clip)
+
+
+def test_duck_bounds_are_enforced_by_the_schema():
+    audio = {**make_project().tracks[1].clips[0].model_dump()}
+    audio["duck_db"] = -18
+    assert AudioClip.model_validate(audio).duck_db == -18
+
+    for field, value in (("duck_db", -60), ("duck_db", 2), ("duck_pad", -0.1), ("duck_pad", 9)):
+        bad = {**audio, field: value}
+        with pytest.raises(ValidationError):
+            AudioClip.model_validate(bad)
+
+
+def test_duck_is_an_audio_concern():
+    clip = {**make_project().tracks[0].clips[0].model_dump(), "duck_db": -12}
+    with pytest.raises(ValidationError):
+        VideoClip.model_validate(clip)

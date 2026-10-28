@@ -7,7 +7,7 @@ from pathlib import Path
 from .indexer import SCHEMA_VERSION, db_path
 
 _SOURCE_ANCHOR = re.compile(
-    r"^(word|shot):([A-Za-z0-9][A-Za-z0-9_.-]*):(\d+)\.(start|end)$"
+    r"^(word|shot|beat):([A-Za-z0-9][A-Za-z0-9_.-]*):(\d+)\.(start|end)$"
 )
 
 
@@ -79,11 +79,18 @@ class SourceIndex:
         if self._error is not None:
             raise self._error
         assert self._conn is not None
-        table = "words" if kind == "word" else "shots"
-        row = self._conn.execute(
-            f"SELECT start_ms, end_ms FROM {table} WHERE media_id = ? AND idx = ?",
-            (media, idx),
-        ).fetchone()
+        if kind == "beat":
+            row = self._conn.execute(
+                "SELECT time_ms AS start_ms, time_ms AS end_ms FROM beats "
+                "WHERE media_id = ? AND idx = ?",
+                (media, idx),
+            ).fetchone()
+        else:
+            table = "words" if kind == "word" else "shots"
+            row = self._conn.execute(
+                f"SELECT start_ms, end_ms FROM {table} WHERE media_id = ? AND idx = ?",
+                (media, idx),
+            ).fetchone()
         if row is None:
             known = self._conn.execute(
                 "SELECT 1 FROM media WHERE id = ?", (media,)

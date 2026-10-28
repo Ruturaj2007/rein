@@ -1,6 +1,6 @@
 # Index: the agent's map of the media
 
-Spec and status for the v0.2 index pipeline. **Shipped.** Deviations from the first draft are listed at the end.
+Spec and status for the index pipeline. **Shipped**, schema v2 (word, silence, shot, chapter, frame and beat data). Deviations from the first draft are listed at the end.
 
 The engine never hands the agent a video, or a whole transcript. It builds a queryable map with addresses, zoom levels, and bounded answers.
 
@@ -25,12 +25,12 @@ Run with `rein index <project.json>`.
 5. **Silences**: ffmpeg `silencedetect` (threshold −35 dB, min duration 0.4 s).
 6. **Shots**: ffmpeg scene detection, `select='gt(scene,0.3)',metadata=print`; cuts closer than 0.3 s to a boundary are dropped. No PySceneDetect/OpenCV dependency.
 7. **Frame cache**: 2 fps JPEGs, max width 640, under `.rein/frames/<media>/`; filmstrips assembled on demand into `.rein/filmstrips/`.
-8. **Captions**: not implemented in v0.2. The column exists and stays NULL; `--no-captions` is accepted so scripts do not break when captions land.
+8. **Beat grid**: onset envelope from a log-RMS diff, tempo by FFT autocorrelation over the 50–200 bpm band, a parabolic peak refinement, and a phase scan; beats are emitted every beat period in `beat:<media>:<idx>`. Works on music and on speech (a weak grid with low `strength` is still a valid address space).
 9. **Chapters**: boundaries at silences longer than 2.5 s; titles are `Ch 1`, `Ch 2`, ...
 10. **Full-text**: FTS5 over whole sentences (`porter unicode61`), not individual words — per-word rows make phrase queries impossible.
-11. **Cache**: `.rein/index.sqlite` next to the project file. A media file is re-indexed only when its sha256 changes; rows for media removed from the project are pruned. A schema version mismatch wipes and rebuilds the index.
+11. **Cache**: `.rein/index.sqlite` next to the project file. A media file is re-indexed only when its sha256 changes; rows for media removed from the project are pruned. A schema version mismatch wipes and rebuilds the index, except v1 → v2, which adds the beat tables and backfills only the grid.
 
-Not in v0.2: diarization (speaker column exists, always NULL), beats, visual embeddings.
+Transcript captions are not an index stage: `rein captions` and `rein render --captions` build cues from the sentences already in the index, so they need no extra ASR pass. Neither is music ducking: `duck.py` turns the same sentences into speech windows in timeline time, so the mix steps back for the voice without a second pass over the audio. Dead-air tightening reads the `silences` rows directly: `cuts.py` turns them into kept/dropped source spans per clip, so `rein tighten` and `cut_silences` cut on real pauses without a second pass either. Not shipped: diarization (speaker column exists, always NULL), shot captions (`shots.caption` stays NULL), visual embeddings.
 
 ## Schema
 
@@ -104,7 +104,23 @@ CREATE VIRTUAL TABLE transcript_fts USING fts5(
 CREATE VIRTUAL TABLE shots_fts USING fts5(
   media_id UNINDEXED, shot_idx UNINDEXED, caption
 );
+
+CREATE TABLE beat_grid (                    -- v2
+  media_id TEXT PRIMARY KEY,
+  bpm REAL NOT NULL,
+  strength REAL NOT NULL                   -- autocorrelation peak / total energy
+);
+
+CREATE TABLE beats (                        -- v2
+  media_id TEXT NOT NULL,
+  idx INTEGER NOT NULL,                    -- 0-based position in the grid
+  time_ms INTEGER NOT NULL,
+  PRIMARY KEY (media_id, idx)
+);
+CREATE INDEX idx_beats_media ON beats(media_id, time_ms);
 ```
+
+`SCHEMA_VERSION` is 2. A version-1 database migrates additively: the two beat tables are created and the next `rein index` backfills only the grid for already-indexed media, so an existing transcript is never re-run through whisper.
 
 Phase 2 (not created yet): `embeddings` via `sqlite-vec`, one row per shot and per sentence.
 
@@ -118,15 +134,17 @@ Agent-facing IDs are strings; they survive re-renders and re-indexing (as long a
 | `a:shot:12` | shot 12 in media `a` |
 | `a:ch:3` | chapter 3 (derived; may shift if the file is re-indexed) |
 | `a:sil:5420` | silence starting at 5.420 s in media `a` |
+| `a:beat:12` | beat 12 of media `a`'s tempo grid |
 
 Every ID emitted by a tool parses with `parse_address()` and resolves through the matching tool. Sentence objects deliberately carry no ID: there is no sentence anchor yet, so inventing one would violate "everything is addressable".
 
-Planned timeline anchor extensions (resolver work):
+Timeline anchors (resolver work, shipped):
 
 | Anchor | Resolves to |
 |---|---|
 | `word:a:342.start` / `.end` | word timing on the timeline |
 | `shot:a:12.start` / `.end` | shot boundary on the timeline |
+| `beat:a:12.start` / `.end` | beat of the tempo grid on the timeline |
 
 Words and shots are addressed relative to their **source media**; the resolver maps source time to timeline time through the clip that references that media.
 
@@ -141,6 +159,7 @@ The only "read everything" tool, and still bounded (~1,200 tokens max):
     {
       "id": "a", "kind": "video", "duration_s": 1284.2,
       "words": 3421, "fillers": 214, "silences_over_2s": 9, "shots": 31,
+      "beats": 2670, "bpm": 128.71,
       "speakers": [],
       "chapters": [
         {"id": "a:ch:0", "span_s": [0.0, 124.0], "title": "Ch 1"},
@@ -148,7 +167,7 @@ The only "read everything" tool, and still bounded (~1,200 tokens max):
       ]
     }
   ],
-  "notes": ["captions disabled", "1 media file"]
+  "notes": ["1 media file"]
 }
 ```
 
@@ -165,6 +184,7 @@ These are plain Python functions in `rein.tools`, importable today and wrapped b
 | `get_context` | `id` (`a:word:342`), `before=3`, `after=3` | surrounding words, sentence, containing shot | 7 words + 2 sentences |
 | `get_shots` | `media?`, `start_s?`, `end_s?`, `limit=30` | `{results: [{id, span_s, duration_s, caption}], truncated, hint?}` | 30 rows |
 | `get_silences` | `media?`, `min_s=0.7`, `limit=20` | `{results: [{id, span_s, duration_s}], truncated, hint?}` | 20 rows |
+| `get_beats` | `media?`, `start_s?`, `end_s?`, `limit=60` | `{results: [{id, address, time_s, media}], grids: {media: {bpm, beat_s, strength}}, truncated, hint?}` | 60 rows |
 | `view_frames` | `media`, `at_s`, `count=4` | filmstrip PNG path, frame times, span | 8 frames |
 
 Rules that apply to every tool:
@@ -178,7 +198,7 @@ Rules that apply to every tool:
 ## CLI surface
 
 ```
-rein index   <project.json> [--force] [--no-captions]
+rein index   <project.json> [--force]
 rein digest  <project.json>        # prints the overview digest
 ```
 
@@ -217,6 +237,8 @@ Checks (the ten-question gate, plus two):
 11. Re-index skips unchanged media (sha256 cache)
 12. Filmstrip is assembled from the frame cache
 
+Beat detection is gated separately (`tests/test_beats.py`) against a synthetic click track: tempo within ±5 bpm of 120, at least six beats, and even spacing; plus the v1 → v2 migration and `get_beats` truncation.
+
 Metrics per run (hit@1, ID validity rate, tokens per query) are not recorded yet; the gate asserts them directly.
 
 ## Open questions
@@ -229,8 +251,9 @@ Metrics per run (hit@1, ID validity rate, tokens per query) are not recorded yet
 
 - **Sentence-level FTS**, not word-level. Per-word FTS rows break phrase search.
 - **ffmpeg scene detection**, not PySceneDetect. One less native dependency; threshold 0.3 plus a 0.3 s minimum shot length.
-- **Captions deferred.** Column and flag exist; values are NULL.
+- **Transcript captions and duck windows live outside the index.** `rein captions` / `rein render --captions` derive cues from `sentences`, and `duck.py` derives speech windows from the same rows, so neither needs a separate ASR pass; `shots.caption` is still NULL because visual shot captions are not shipped.
+- **Beats shipped in schema v2**, with an additive v1 → v2 migration instead of the wipe-and-rebuild used for every other version change — re-running whisper to add a tempo grid would have cost minutes per file.
 - **Chapters from pauses only**, not pauses plus shot boundaries; shot boundaries over-segment speech.
 - **Extra columns** `words.norm` and `words.is_filler` to make filler counts and matching cheap.
 - **`a:sil:<start_ms>` addresses** for silences; the first draft had no silence ID.
-- **Wipe-and-rebuild** on schema version change. No migrations while the schema is still moving.
+- **Wipe-and-rebuild** on schema version change, except the v1 → v2 beat migration.

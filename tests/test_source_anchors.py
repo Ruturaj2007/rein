@@ -17,6 +17,7 @@ PROBES = {
 
 WORD_TIMES = [(0, 400), (400, 900), (900, 1500), (1500, 2100), (2100, 2600)]
 SHOT_TIMES = [(0, 1000), (1000, 2000)]
+BEAT_TIMES = [0, 500, 1000, 1500]
 
 
 def build_index(base_dir: Path, schema_version: int = SCHEMA_VERSION) -> None:
@@ -39,6 +40,12 @@ def build_index(base_dir: Path, schema_version: int = SCHEMA_VERSION) -> None:
         conn.execute(
             "INSERT INTO shots(media_id, idx, start_ms, end_ms) VALUES('a', ?, ?, ?)",
             (idx, start, end),
+        )
+    conn.execute("INSERT INTO beat_grid(media_id,bpm,strength) VALUES('a',120,0.8)")
+    for idx, time in enumerate(BEAT_TIMES):
+        conn.execute(
+            "INSERT INTO beats(media_id,idx,time_ms) VALUES('a', ?, ?)",
+            (idx, time),
         )
     conn.commit()
     conn.close()
@@ -102,6 +109,13 @@ def test_shot_anchor_with_offset(indexed_dir):
     timeline = run(make_project("shot:a:1.start+0.2s", "media.end"), indexed_dir)
     clip = timeline.tracks["v1"][0]
     assert (clip.source_in, clip.source_out) == (12, 30)
+
+
+def test_beat_anchor_sets_source_bounds(indexed_dir):
+    timeline = run(make_project("beat:a:1.start", "beat:a:3.end"), indexed_dir)
+    clip = timeline.tracks["v1"][0]
+    assert (clip.source_in, clip.source_out) == (5, 15)
+    assert clip.duration == 10
 
 
 def test_source_anchor_must_address_clip_media(indexed_dir):
