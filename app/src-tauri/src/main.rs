@@ -11,6 +11,8 @@
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::net::{SocketAddr, TcpStream};
+#[cfg(unix)]
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -50,27 +52,38 @@ impl ServerProcess {
     }
 
     fn stop(&self) {
-        if let Ok(mut guard) = self.child.lock() {
-            if let Some(mut child) = guard.take() {
-                let _ = child.kill();
-                let _ = child.wait();
-            }
+        let mut guard = self.child.lock().unwrap_or_else(|error| error.into_inner());
+        if let Some(mut child) = guard.take() {
+            kill_tree(child.id());
+            let _ = child.kill();
+            let _ = child.wait();
         }
-        if let Ok(mut guard) = self.pending.lock() {
-            if let Some((_, pid)) = guard.take() {
-                let _ = Command::new("/bin/kill")
-                    .arg("-9")
-                    .arg(pid.to_string())
-                    .status();
-            }
+        drop(guard);
+        let mut pending = self.pending.lock().unwrap_or_else(|error| error.into_inner());
+        if let Some((_, pid)) = pending.take() {
+            kill_tree(pid);
         }
+    }
+}
+
+/// The server shells out to ffmpeg and node, so stopping it means stopping the
+/// group it leads: a half-finished render should not outlive the editor.
+fn kill_tree(pid: u32) {
+    #[cfg(unix)]
+    unsafe {
+        libc::kill(-(pid as i32), libc::SIGKILL);
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = Command::new("/bin/kill").arg("-9").arg(pid.to_string()).status();
     }
 }
 
 fn port() -> u16 {
     std::env::var("REIN_PORT")
         .ok()
-        .and_then(|value| value.parse().ok())
+        .and_then(|value| value.parse::<u16>().ok())
+        .filter(|port| *port != 0)
         .unwrap_or(8765)
 }
 
@@ -99,6 +112,16 @@ fn support_file(name: &str) -> Option<PathBuf> {
     support_dir().map(|dir| dir.join(name))
 }
 
+/// A Finder launch has no visible stderr, so anything the window needs to tell
+/// a developer also lands next to the server output.
+fn log_line(text: &str) {
+    if let Some(path) = support_file("server.log") {
+        if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
+            let _ = writeln!(file, "{text}");
+        }
+    }
+}
+
 fn log_path() -> Option<PathBuf> {
     support_file("server.log")
 }
@@ -110,8 +133,14 @@ fn read_setting(name: &str) -> Option<PathBuf> {
 }
 
 fn write_setting(name: &str, path: &Path) {
-    if let Some(file) = support_file(name) {
-        let _ = fs::write(file, format!("{}\n", path.display()));
+    let Some(file) = support_file(name) else {
+        return;
+    };
+    let temp = file.with_extension("tmp");
+    if let Err(error) = fs::write(&temp, format!("{}\n", path.display()))
+        .and_then(|_| fs::rename(&temp, &file))
+    {
+        log_line(&format!("could not remember {name}: {error}"));
     }
 }
 
@@ -153,11 +182,9 @@ fn resolve_bin(project: &Path) -> Option<PathBuf> {
             return Some(path);
         }
     }
-    if let Some(path) = read_setting("bin").filter(|path| is_executable(path)) {
-        return Some(path);
-    }
-    // A project inside a checkout of rein can use that checkout's virtualenv,
-    // which keeps the app pointed at the code the user is working on.
+    // A project inside a checkout of rein uses that checkout's virtualenv,
+    // ahead of the CLI another project taught the shell, so a working tree
+    // stays the code the app runs.
     if let Some(parent) = project.parent() {
         for dir in parent.ancestors().take(8) {
             for candidate in [".venv/bin/rein", "venv/bin/rein"] {
@@ -167,6 +194,9 @@ fn resolve_bin(project: &Path) -> Option<PathBuf> {
                 }
             }
         }
+    }
+    if let Some(path) = read_setting("bin").filter(|path| is_executable(path)) {
+        return Some(path);
     }
     if let Some(paths) = std::env::var_os("PATH") {
         for dir in std::env::split_paths(&paths) {
@@ -225,11 +255,13 @@ fn child_path(extra: Option<&Path>) -> std::ffi::OsString {
 }
 
 fn clear_pending(state: &ServerProcess, epoch: u64) {
-    if let Ok(mut guard) = state.pending.lock() {
-        if let Some((owner, _)) = *guard {
-            if owner == epoch {
-                *guard = None;
-            }
+    let mut guard = state
+        .pending
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    if let Some((owner, _)) = *guard {
+        if owner == epoch {
+            *guard = None;
         }
     }
 }
@@ -248,6 +280,17 @@ fn start_for(
             project.display()
         )
     })?;
+    // The worker waits for the previous server to release the port; anything
+    // still listening here belongs to someone else, and navigating to it would
+    // show a page this app did not start.
+    if reachable(port) {
+        return Err(format!(
+            "Something else is already listening on port {port}, so the preview \
+             server could not start. Quit the other app, or launch again with \
+             REIN_PORT set to a free port.\n\n{}",
+            log_hint()
+        ));
+    }
     let log = support_file("server.log")
         .and_then(|path| OpenOptions::new().create(true).append(true).open(path).ok())
         .ok_or_else(|| "Could not open the server log in Application Support.".to_string())?;
@@ -265,10 +308,15 @@ fn start_for(
         .stdin(Stdio::null())
         .stdout(Stdio::from(stdout))
         .stderr(Stdio::from(log))
+        .process_group(0)
         .spawn()
         .map_err(|error| format!("Could not start `{}`: {error}.", bin.display()))?;
-    if let Ok(mut guard) = state.pending.lock() {
-        *guard = Some((epoch, child.id()));
+    {
+        let mut pending = state
+            .pending
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        *pending = Some((epoch, child.id()));
     }
 
     // Five minutes is long enough for a locked screen to unlock and a file
@@ -277,12 +325,14 @@ fn start_for(
     let deadline = Instant::now() + Duration::from_secs(300);
     while !reachable(port) {
         if state.stopped(epoch) {
+            kill_tree(child.id());
             let _ = child.kill();
             let _ = child.wait();
             clear_pending(state, epoch);
             return Err("cancelled".to_string());
         }
         if Instant::now() >= deadline {
+            kill_tree(child.id());
             let _ = child.kill();
             let _ = child.wait();
             clear_pending(state, epoch);
@@ -293,14 +343,48 @@ fn start_for(
                 log_hint()
             ));
         }
-        if let Ok(Some(status)) = child.try_wait() {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                clear_pending(state, epoch);
+                return Err(format!(
+                    "The preview server stopped ({status}).\n\n{}",
+                    log_hint()
+                ));
+            }
+            Ok(None) => {}
+            Err(error) => {
+                kill_tree(child.id());
+                let _ = child.kill();
+                let _ = child.wait();
+                clear_pending(state, epoch);
+                return Err(format!(
+                    "Could not check on the preview server: {error}.\n\n{}",
+                    log_hint()
+                ));
+            }
+        }
+        sleep(Duration::from_millis(200));
+    }
+
+    match child.try_wait() {
+        Ok(None) => {}
+        Ok(Some(status)) => {
             clear_pending(state, epoch);
             return Err(format!(
                 "The preview server stopped ({status}).\n\n{}",
                 log_hint()
             ));
         }
-        sleep(Duration::from_millis(200));
+        Err(error) => {
+            kill_tree(child.id());
+            let _ = child.kill();
+            let _ = child.wait();
+            clear_pending(state, epoch);
+            return Err(format!(
+                "Could not check on the preview server: {error}.\n\n{}",
+                log_hint()
+            ));
+        }
     }
 
     remember_binary(&bin);
@@ -428,13 +512,17 @@ fn initial_project() -> Option<PathBuf> {
 }
 
 fn navigate(app: &AppHandle, url: &str) {
-    if let Some(window) = app.get_webview_window("main") {
-        match url.parse() {
-            Ok(target) => {
-                let _ = window.navigate(target);
+    let Some(window) = app.get_webview_window("main") else {
+        log_line(&format!("could not navigate: no main window for {url}"));
+        return;
+    };
+    match url.parse() {
+        Ok(target) => {
+            if let Err(error) = window.navigate(target) {
+                log_line(&format!("could not navigate to {url}: {error}"));
             }
-            Err(error) => eprintln!("invalid navigation target {url}: {error}"),
         }
+        Err(error) => log_line(&format!("invalid navigation target {url}: {error}")),
     }
 }
 
@@ -444,7 +532,7 @@ fn navigate_on_main(app: &AppHandle, url: &str) {
     let target = app.clone();
     let url = url.to_string();
     if let Err(error) = app.clone().run_on_main_thread(move || navigate(&target, &url)) {
-        eprintln!("could not reach the main thread: {error}");
+        log_line(&format!("could not reach the main thread: {error}"));
     }
 }
 
@@ -452,48 +540,70 @@ fn navigate_on_main(app: &AppHandle, url: &str) {
 /// screen or a pending file-permission prompt never freezes the window.
 fn begin_start(app: &AppHandle, project: PathBuf) {
     let state = app.state::<ServerProcess>();
-    let port = state.port;
     let epoch = state.epoch.fetch_add(1, Ordering::SeqCst) + 1;
-    state.stop();
-    for _ in 0..50 {
-        if !reachable(port) {
-            break;
-        }
-        sleep(Duration::from_millis(100));
-    }
+    // The opening card goes up before the old server is touched: stopping it
+    // and waiting for its port happen on the worker, never on this thread.
     navigate(app, &opening_url(&project));
 
     let app = app.clone();
     thread::spawn(move || {
         let state = app.state::<ServerProcess>();
         let port = state.port;
+        state.stop();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while reachable(port) {
+            if state.stopped(epoch) {
+                return;
+            }
+            if Instant::now() >= deadline {
+                break;
+            }
+            sleep(Duration::from_millis(100));
+        }
+        if state.stopped(epoch) {
+            return;
+        }
         let project = fs::canonicalize(&project).unwrap_or(project);
         let result = start_for(&project, port, state.inner(), epoch);
         match result {
-            Ok(mut child) => {
-                if state.stopped(epoch) {
+            Ok(child) => {
+                let id = child.id();
+                let mut slot = Some(child);
+                if !state.stopped(epoch) {
+                    let mut guard = state
+                        .child
+                        .lock()
+                        .unwrap_or_else(|error| error.into_inner());
+                    // A newer start may have bumped the epoch while this child
+                    // was being born; never replace its server with this one.
+                    if !state.stopped(epoch) {
+                        if let Some(mut old) = guard.take() {
+                            kill_tree(old.id());
+                            let _ = old.kill();
+                            let _ = old.wait();
+                        }
+                        *guard = slot.take();
+                    }
+                }
+                clear_pending(state.inner(), epoch);
+                if let Some(mut child) = slot {
+                    kill_tree(child.id());
                     let _ = child.kill();
                     let _ = child.wait();
-                    clear_pending(state.inner(), epoch);
                     return;
-                }
-                let id = child.id();
-                if let Ok(mut guard) = state.child.lock() {
-                    if let Some(mut old) = guard.take() {
-                        let _ = old.kill();
-                    }
-                    *guard = Some(child);
                 }
                 // The handle is in the child slot now, so a quit can kill it;
                 // the pending entry is only for the window before that.
-                clear_pending(state.inner(), epoch);
                 if state.stopped(epoch) {
-                    if let Ok(mut guard) = state.child.lock() {
-                        if guard.as_ref().map(|child| child.id()) == Some(id) {
-                            if let Some(mut child) = guard.take() {
-                                let _ = child.kill();
-                                let _ = child.wait();
-                            }
+                    let mut guard = state
+                        .child
+                        .lock()
+                        .unwrap_or_else(|error| error.into_inner());
+                    if guard.as_ref().map(|child| child.id()) == Some(id) {
+                        if let Some(mut child) = guard.take() {
+                            kill_tree(child.id());
+                            let _ = child.kill();
+                            let _ = child.wait();
                         }
                     }
                     return;
@@ -519,13 +629,13 @@ fn open_project(app: &AppHandle) {
     let owned = state
         .child
         .lock()
-        .map(|guard| guard.is_some())
-        .unwrap_or(false)
+        .unwrap_or_else(|error| error.into_inner())
+        .is_some()
         || state
             .pending
             .lock()
-            .map(|guard| guard.is_some())
-            .unwrap_or(false);
+            .unwrap_or_else(|error| error.into_inner())
+            .is_some();
     if !owned && reachable(port) {
         message(&format!(
             "A preview server that this app did not start is already running on \
@@ -544,8 +654,9 @@ fn main() {
     let builder = tauri::Builder::default()
         .manage(ServerProcess::new(port))
         .menu(|handle| {
-            // No Edit menu: Cmd+Z belongs to the app's own op-log undo, not to
-            // the webview's text undo.
+            // Edit keeps the standard clipboard shortcuts that WKWebView text
+            // fields rely on, but not Undo/Redo: Cmd+Z belongs to the app's
+            // own op-log undo, not to the webview's text undo.
             let open = MenuItemBuilder::with_id(OPEN_PROJECT, "Open Project…")
                 .accelerator("CmdOrCtrl+O")
                 .build(handle)?;
@@ -563,12 +674,18 @@ fn main() {
                 .separator()
                 .close_window()
                 .build()?;
+            let edit_menu = SubmenuBuilder::new(handle, "Edit")
+                .cut()
+                .copy()
+                .paste()
+                .select_all()
+                .build()?;
             let window_menu = SubmenuBuilder::new(handle, "Window")
                 .minimize()
                 .maximize()
                 .build()?;
             MenuBuilder::new(handle)
-                .items(&[&app_menu, &file_menu, &window_menu])
+                .items(&[&app_menu, &file_menu, &edit_menu, &window_menu])
                 .build()
         })
         .on_menu_event(|app, event| {
