@@ -33,13 +33,15 @@ The macOS shell in `app/src-tauri` wraps that page in a Tauri window:
 cd app && npm run tauri build     # Rein.app + DMG under app/src-tauri/target/release/bundle
 ```
 
-Building the shell needs Rust (`rustup`), once. Launch the built app with the project in its environment, and it spawns `rein preview <project> --port <port> --no-browser`, waits for the socket, and stops the server when the window closes:
+Building the shell needs Rust (`rustup`), once. Launch the built app from Finder or with `open -a Rein`, then choose a `project.json` with **File → Open Project…** (⌘O). The shell spawns `rein preview <project> --port <port> --no-browser`, waits for the socket, and stops the server when the window closes; the project you opened and the CLI it used are remembered, so the next launch reopens it. To switch projects, press ⌘O again. On the first launch macOS asks whether Rein may access your files — the project usually lives in Documents — so choose Allow; the window shows an opening card until the server is ready.
+
+The app finds the `rein` command through `REIN_BIN`, the chosen project's `.venv/bin/rein` (which keeps a project inside this checkout on the working tree), `PATH`, or your login shell, and remembers the first hit. A Finder launch has a minimal `PATH`, so the shell adds `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin` for the server and its ffmpeg/node children. Server output goes to `~/Library/Application Support/com.rein.editor/server.log`. `REIN_PROJECT` still auto-opens a project when the executable is launched directly, and `REIN_PORT` overrides the port:
 
 ```
 REIN_PROJECT=/path/to/project.json /Applications/Rein.app/Contents/MacOS/rein-app
 ```
 
-`REIN_BIN` and `REIN_PORT` override the binary and port. (Setting the variable before `open -a Rein` does not reach the app; launch the executable directly, or start `rein preview --app` yourself and then open Rein.) Without `REIN_PROJECT` the window explains how to point it at a project. `npm run tauri dev` opens the shell against a preview server you started yourself on port 8765.
+`npm run tauri dev` opens the shell against a preview server you started yourself on port 8765.
 
 For the agent, set a TokenHarbor key in the environment or in a gitignored `.env`:
 

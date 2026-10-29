@@ -1,6 +1,6 @@
 [package]
 name = "rein-app"
-version = "0.12.0"
+version = "0.12.1"
 description = "The rein editing surface, wrapped for macOS"
 edition = "2021"
 rust-version = "1.77.2"
@@ -9,7 +9,10 @@ rust-version = "1.77.2"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+# The shell's "no project open" card is a self-contained data: URL; without
+# this feature Tauri refuses to build a window for it and the app aborts.
+tauri = { version = "2", features = ["webview-data-url"] }
+rfd = { version = "0.15", default-features = false }
 
 [profile.release]
 codegen-units = 1
