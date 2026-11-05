@@ -169,4 +169,5 @@ audio is untested; stills are not supported; the Tauri bundle is unsigned.
 
 MIT — see [`LICENSE`](LICENSE). Issues and pull requests are welcome; read
 [`CONTRIBUTING.md`](CONTRIBUTING.md) first, and [`CHANGELOG.md`](CHANGELOG.md) for
-what changed when.
+what changed when. Found something exploitable? [`SECURITY.md`](SECURITY.md) says
+where to send it.

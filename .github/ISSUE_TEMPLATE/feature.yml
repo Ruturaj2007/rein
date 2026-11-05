@@ -1,0 +1,37 @@
+name: Idea or request
+description: Something rein should do, or do differently
+title: "[idea] "
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        rein is deliberately narrow: it edits a timeline deterministically and
+        records every edit with its inverse. Ideas that keep that true travel
+        best. `docs/design.md` says what it is and is not, and the README's last
+        section lists what it does not do yet.
+  - type: textarea
+    id: what
+    attributes:
+      label: What you want to do
+      description: Describe the work, not the feature. What are you trying to make?
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: What you do today instead
+      description: >-
+        The workaround you are living with, or the tool you use for it. This is
+        the most useful part of the report.
+    validations:
+      required: false
+  - type: textarea
+    id: design
+    attributes:
+      label: How it might fit
+      description: >-
+        Optional. Which layer it belongs to — an op, a tool, a renderer change,
+        the app — and whether it keeps edits validated and reversible.
+    validations:
+      required: false
