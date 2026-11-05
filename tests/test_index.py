@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
 import shutil
 import subprocess
 import time
@@ -193,6 +194,14 @@ def test_02_longest_silence_matches_inserted_span(gate):
     )
 
 
+@pytest.mark.skipif(
+    not os.environ.get("REIN_INDEX_EVAL"),
+    reason="measures what this machine's `say` voice and Whisper do with planted "
+    "fillers, which is not a property of the code: it found both on the machine "
+    "this was written on and none on a CI runner. Set REIN_INDEX_EVAL=1 to run "
+    "it; the flag list itself is covered by "
+    "test_filler_flagging_covers_hesitations_asr_actually_writes",
+)
 def test_03_filler_count_is_planted_count(gate):
     digest = get_overview(gate.project)
     media = digest["media"][0]

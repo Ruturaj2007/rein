@@ -19,6 +19,20 @@ You need `ffmpeg` and `ffprobe` on `PATH` for anything that touches media, and
 without any external service: media is faked through `probe_fn`, and the
 graphics tests are the only ones that need Node and Chrome.
 
+Two things in the suite are about *this machine* rather than about the code, and
+they say so when they skip:
+
+- `tests/test_index.py` needs macOS `say` to synthesise the speech it indexes.
+- One test in it — that the planted filler words are found — measures what your
+  voice and Whisper do with them, and is skipped unless `REIN_INDEX_EVAL=1`.
+  It found both fillers on the machine the fixture was written on and none on a
+  CI runner. The filler classifier itself is covered by a test that needs no
+  model at all.
+
+```sh
+REIN_INDEX_EVAL=1 .venv/bin/pytest tests/test_index.py -q   # the quality gate
+```
+
 ```sh
 .venv/bin/rein demo --dir /tmp/rein-demo   # synthetic footage, a project, a render
 ```

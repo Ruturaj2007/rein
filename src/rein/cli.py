@@ -727,6 +727,18 @@ def cmd_graphic(args) -> int:
         raise RuntimeError(f"command failed: {' '.join(cmd)}\n{result.stderr[-2000:]}")
 
 
+def _run(command: list[str]) -> None:
+    """Run a command, raising RuntimeError with its stderr tail when it fails.
+
+    `rein demo` builds its own synthetic footage with ffmpeg; this is the one
+    place the CLI shells out on its own behalf.
+    """
+    result = subprocess.run(command, capture_output=True, text=True)
+    if result.returncode != 0:
+        tail = "\n".join((result.stderr or "").strip().splitlines()[-20:])
+        raise RuntimeError(f"{command[0]} failed (exit {result.returncode}):\n{tail}")
+
+
 def cmd_demo(args) -> int:
     out_dir: Path = args.dir
     assets = out_dir / "assets"
