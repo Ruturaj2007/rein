@@ -521,7 +521,13 @@ def fake_agent_runner(
 
 
 @pytest.fixture
-def agent_server(project_path):
+def agent_server(project_path, monkeypatch):
+    # The agent run builds a client before it calls the runner, so a key has to
+    # exist even though the runner is faked here: without one the run fails with
+    # AGENT_NO_KEY before it can ask for approval. State the precondition rather
+    # than inheriting whatever the developer's shell happens to export.
+    monkeypatch.setenv("TOKENHARBOR_API_KEY", "test-key")
+    project_path.parent.joinpath(".env").write_text("")
     httpd, state_obj = create_server(project_path, "127.0.0.1", 0)
     state_obj.agent._runner = fake_agent_runner
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
