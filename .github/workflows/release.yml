@@ -81,6 +81,9 @@ jobs:
 
   github-release:
     needs: build
+    # A manual run has no tag to release against, and only a tag was built to be
+    # released; on a dispatch run this job is simply skipped.
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -90,8 +93,19 @@ jobs:
         with:
           name: dist
           path: dist/
+      - name: the body is this version's changelog section
+        run: |
+          python3 - "$GITHUB_REF_NAME" <<'PY' > release-body.md
+          import pathlib, re, sys
+
+          tag = sys.argv[1].lstrip("v")
+          text = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
+          match = re.search(rf"^## \[{re.escape(tag)}\].*?(?=^## \[|\Z)", text, re.S | re.M)
+          print((match.group(0) if match else text).strip())
+          PY
+          head -3 release-body.md
       - uses: softprops/action-gh-release@v3
         with:
           files: dist/*
           generate_release_notes: true
-          body_path: CHANGELOG.md
+          body_path: release-body.md
