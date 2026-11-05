@@ -2,7 +2,7 @@
 # The distribution is `rein-video`: the name `rein` on PyPI belongs to an
 # unrelated project. The command, the package and the project files are `rein`.
 name = "rein-video"
-version = "0.13.0"
+version = "0.13.1"
 description = "A harness for LLM video editing: deterministic timeline, media index, validated edits with undo, agent loop, preview, and MCP."
 readme = "README.md"
 license = "MIT"

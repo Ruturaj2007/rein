@@ -27,11 +27,35 @@ class GraphicError(RuntimeError):
 
 
 def graphics_project() -> Path:
-    """Locate the Remotion sidecar (``graphics/`` in a source checkout)."""
+    """Where the Remotion sidecar would be: ``graphics/`` in a source checkout.
+
+    The sidecar is a Node project with its own package.json, so it is not part of
+    the wheel. Use :func:`sidecar_root` when you need one, so a wheel install
+    fails with something a person can act on.
+    """
     override = os.environ.get("REIN_GRAPHICS_DIR")
     if override:
         return Path(override).expanduser().resolve()
     return Path(__file__).resolve().parents[2] / "graphics"
+
+
+def sidecar_root() -> Path:
+    """The sidecar, or a refusal that says which of the two fixes to use."""
+    root = graphics_project()
+    if (root / "package.json").exists():
+        return root
+    if os.environ.get("REIN_GRAPHICS_DIR"):
+        raise GraphicError(
+            f"REIN_GRAPHICS_DIR points at {root}, which is not the graphics folder",
+            "point it at the graphics/ folder of a checkout, then npm install there",
+        )
+    raise GraphicError(
+        "this install has no graphics lane",
+        "the Remotion sidecar is a Node project and is not shipped in the wheel: "
+        "clone the repository, npm install in its graphics/ folder, and set "
+        "REIN_GRAPHICS_DIR to that folder — or install from the source "
+        f"(this install looked in {root})",
+    )
 
 
 def _remotion(root: Path) -> Path:
@@ -90,7 +114,10 @@ def _render(
         "--pixel-format=yuva420p",
         "--image-format=png",
         "--muted",
-        "--log=error",
+        # the output is captured, so verbose costs nothing unless it fails — and
+        # when it fails this is the only place the reason exists: Remotion exits 0
+        # on a `TypeError` from its own option parsing
+        "--log=info",
     ]
     browser = _browser()
     if browser:
@@ -106,16 +133,25 @@ def _render(
     except (OSError, subprocess.TimeoutExpired) as exc:
         output.unlink(missing_ok=True)
         raise GraphicError(f"could not run Remotion: {exc}") from None
+    output_tail = "\n".join(
+        ((result.stderr or "") + (result.stdout or "")).strip().splitlines()[-12:]
+    )
     if result.returncode != 0:
         output.unlink(missing_ok=True)
-        tail = "\n".join((result.stderr or result.stdout).strip().splitlines()[-20:])
         raise GraphicError(
-            f"Remotion failed for {composition} (exit {result.returncode}):\n{tail}",
+            f"Remotion failed for {composition} (exit {result.returncode}):\n{output_tail}",
             f"run: cd {root} && npm install",
         )
     if not output.exists() or output.stat().st_size == 0:
         output.unlink(missing_ok=True)
-        raise GraphicError(f"Remotion finished but wrote no file for {composition}")
+        raise GraphicError(
+            f"Remotion exited 0 but wrote no file for {composition}"
+            + (f":\n{output_tail}" if output_tail else ""),
+            "Remotion reports some failures with a 0 exit; if this mentions a "
+            "browser, set REIN_BROWSER to a Chrome you already have, else run the "
+            f"same render by hand: cd {root} && npx remotion render src/index.ts "
+            f"{spec['remotion']} out.webm --log=verbose",
+        )
 
 
 def materialize_graphics(timeline: ResolvedTimeline) -> None:
@@ -127,7 +163,7 @@ def materialize_graphics(timeline: ResolvedTimeline) -> None:
     ]
     if not clips:
         return
-    root = graphics_project()
+    root = sidecar_root()
     _remotion(root)
     for clip in clips:
         if clip.composition is None:

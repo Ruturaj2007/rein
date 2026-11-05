@@ -12,7 +12,7 @@ from importlib.metadata import PackageNotFoundError, version
 # report, and it is set in one place (pyproject.toml, or scripts/bump-version.py).
 # This fallback is only reached when rein runs from a checkout that was never
 # installed, and scripts/bump-version.py keeps it in step.
-_FALLBACK_VERSION = "0.13.0"
+_FALLBACK_VERSION = "0.13.1"
 
 try:
     __version__ = version("rein-video")

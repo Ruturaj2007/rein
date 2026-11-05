@@ -21,6 +21,7 @@ from .create import (
     rebuild_first_cut,
 )
 from .duck import build_windows
+from .graphics import GraphicError, graphics_project
 from .indexer import IndexBuildError, index_project
 from .media import MediaError
 from .preview import serve as serve_preview
@@ -949,6 +950,22 @@ def cmd_doctor(args) -> int:
     )
     rows.append(("chrome", chrome or "missing", "ok" if chrome else "needed for graphics"))
 
+    sidecar = graphics_project()
+    have_sidecar = (sidecar / "package.json").exists()
+    have_remotion = (sidecar / "node_modules" / ".bin" / "remotion").exists()
+    if not have_sidecar:
+        rows.append((
+            "sidecar",
+            "not in this install",
+            "needed for graphics: clone the repository and set REIN_GRAPHICS_DIR",
+        ))
+    else:
+        rows.append((
+            "sidecar",
+            str(sidecar),
+            "ok" if have_remotion else "run: cd there and npm install",
+        ))
+
     models = Path.home() / ".cache" / "huggingface" / "hub"
     local = sorted(
         entry.name.replace("models--", "").replace("--", "/")
@@ -1181,6 +1198,13 @@ def main(argv: list[str] | None = None) -> int:
     except (ProjectFileError, SessionError) as exc:
         print(str(exc), file=sys.stderr)
         return 2
+    except GraphicError as exc:
+        # the graphics lane is the one thing that may simply not exist in a
+        # wheel install, so its refusal is the one a user is most likely to see
+        print(f"graphics: {exc}", file=sys.stderr)
+        if exc.hint:
+            print(f"  hint: {exc.hint}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

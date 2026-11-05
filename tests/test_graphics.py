@@ -5,6 +5,12 @@ from pathlib import Path
 import pytest
 
 from rein import cli
+from rein.graphics import (
+    GraphicError,
+    _render,
+    materialize_graphics,
+    sidecar_root,
+)
 from rein.compositions import (
     COMPOSITIONS,
     CompositionError,
@@ -908,3 +914,225 @@ def test_render_composites_a_transparent_graphic(tmp_path, monkeypatch):
     # red at half alpha over blue leaves both channels visible; an opaque or
     # missing overlay would show as one channel alone
     assert red > 40 and blue > 40
+
+
+# --- where the sidecar is, and what a wheel install gets -------------------
+
+
+def test_sidecar_root_finds_the_checkout(monkeypatch):
+    """In this repo the sidecar is next to the source, package.json and all."""
+    monkeypatch.delenv("REIN_GRAPHICS_DIR", raising=False)
+    root = sidecar_root()
+    assert (root / "package.json").exists()
+    assert root.name == "graphics"
+
+
+def test_sidecar_root_honours_the_override(tmp_path, monkeypatch):
+    monkeypatch.setenv("REIN_GRAPHICS_DIR", str(tmp_path))
+    (tmp_path / "package.json").write_text("{}", encoding="utf-8")
+    assert sidecar_root() == tmp_path.resolve()
+
+
+def test_a_wheel_install_says_the_graphics_lane_is_not_in_it(monkeypatch):
+    """What a wheel install would hit: no sidecar, and no npm hint about a path
+    inside site-packages."""
+    monkeypatch.delenv("REIN_GRAPHICS_DIR", raising=False)
+    monkeypatch.setattr("rein.graphics.graphics_project", lambda: Path("/nowhere/graphics"))
+    with pytest.raises(GraphicError) as caught:
+        sidecar_root()
+    assert "no graphics lane" in str(caught.value)
+    hint = caught.value.hint
+    assert "REIN_GRAPHICS_DIR" in hint          # where the fix lives
+    assert "/nowhere/graphics" in hint          # and where it looked
+    assert "cd /nowhere/graphics && npm install" not in hint
+
+
+def test_a_wrong_override_is_named(tmp_path, monkeypatch):
+    monkeypatch.setenv("REIN_GRAPHICS_DIR", str(tmp_path / "not-here"))
+    with pytest.raises(GraphicError) as caught:
+        sidecar_root()
+    assert "REIN_GRAPHICS_DIR points at" in str(caught.value)
+    assert "not-here" in str(caught.value)
+
+
+def test_the_renderer_refuses_before_it_shells_out(tmp_path, monkeypatch):
+    """A cold graphic and no sidecar: the refusal is about the install, and
+    nothing is executed."""
+    asset = tmp_path / "base.mp4"
+    ffmpeg(
+        "-f", "lavfi", "-i", "color=c=blue:s=160x90:r=10:d=1",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p",
+        str(asset),
+    )
+    project = Project.model_validate(
+        {
+            "name": "cold graphic",
+            "fps": 10,
+            "width": 160,
+            "height": 90,
+            "media": [{"id": "a", "path": "base.mp4", "kind": "video"}],
+            "tracks": [
+                {
+                    "id": "v1",
+                    "kind": "video",
+                    "clips": [
+                        {"kind": "video", "id": "c1", "media": "a", "source_out": "1s", "timeline_start": "0s"}
+                    ],
+                },
+                {
+                    "id": "g1",
+                    "kind": "graphics",
+                    "clips": [
+                        {
+                            "kind": "graphic",
+                            "id": "t1",
+                            "composition": "title",
+                            "props": {"text": "Hello"},
+                            "timeline_start": "0.2s",
+                            "duration": 0.5,
+                        }
+                    ],
+                },
+            ],
+        }
+    )
+    timeline = resolve(project, {"a": asset}, {"a": probe(asset)}, base_dir=tmp_path)
+
+    monkeypatch.delenv("REIN_GRAPHICS_DIR", raising=False)
+    monkeypatch.setattr("rein.graphics.graphics_project", lambda: tmp_path / "no-sidecar")
+
+    with pytest.raises(GraphicError) as caught:
+        materialize_graphics(timeline)
+    assert "no graphics lane" in str(caught.value)
+
+
+def test_remotion_exiting_zero_without_a_file_says_why(tmp_path, monkeypatch):
+    """Remotion exits 0 on a TypeError from its own option parsing. The output is
+    captured, so the failure has to carry it — otherwise the user gets a mystery
+    and no way to find out."""
+    (tmp_path / "package.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "node_modules" / ".bin").mkdir(parents=True)
+    (tmp_path / "node_modules" / ".bin" / "remotion").write_text("#!/bin/sh", encoding="utf-8")
+
+    class Done:
+        returncode = 0
+        stdout = "Rendered 60/60\nTypeError: The out name is wrong but --codec=vp9 was passed.\n"
+        stderr = ""
+
+    monkeypatch.setattr("rein.graphics.subprocess.run", lambda *a, **k: Done())
+    monkeypatch.delenv("REIN_BROWSER", raising=False)
+    monkeypatch.delenv("REIN_GRAPHICS_DIR", raising=False)
+
+    payload = render_payload("title", {"text": "x"}, duration_frames=60, fps=30, width=640, height=360)
+    with pytest.raises(GraphicError) as caught:
+        _render(tmp_path, payload, "title", 60, tmp_path / "out.webm")
+    message = str(caught.value)
+    assert "exited 0 but wrote no file" in message
+    assert "TypeError: The out name is wrong" in message  # the reason survives
+    assert "REIN_BROWSER" in caught.value.hint
+
+
+def test_a_remotion_failure_carries_its_output(tmp_path, monkeypatch):
+    binary = tmp_path / "node_modules" / ".bin" / "remotion"
+    binary.parent.mkdir(parents=True)
+    binary.write_text("#!/bin/sh", encoding="utf-8")
+
+    class Done:
+        returncode = 2
+        stdout = ""
+        stderr = "Error: could not find a browser\n"
+
+    monkeypatch.setattr("rein.graphics.subprocess.run", lambda *a, **k: Done())
+    payload = render_payload("title", {"text": "x"}, duration_frames=10, fps=30, width=640, height=360)
+    with pytest.raises(GraphicError) as caught:
+        _render(tmp_path, payload, "title", 10, tmp_path / "out.webm")
+    assert "exit 2" in str(caught.value)
+    assert "could not find a browser" in str(caught.value)
+
+
+def test_render_shells_out_once_and_only_on_the_sidecar(tmp_path, monkeypatch):
+    """The command rein builds is the one documented: vp9, yuva, webm out."""
+    (tmp_path / "node_modules" / ".bin").mkdir(parents=True)
+    binary = tmp_path / "node_modules" / ".bin" / "remotion"
+    binary.write_text("#!/bin/sh", encoding="utf-8")
+    seen: list[list[str]] = []
+    output_path = tmp_path / "g.webm"
+
+    class Done:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+        def __init__(self) -> None:
+            output_path.write_bytes(b"webm")
+
+    def spy(command, **kwargs):
+        seen.append(list(command))
+        return Done()
+
+    monkeypatch.setattr("rein.graphics.subprocess.run", spy)
+    monkeypatch.delenv("REIN_BROWSER", raising=False)
+    payload = render_payload("title", {"text": "x"}, duration_frames=60, fps=30, width=640, height=360)
+    _render(tmp_path, payload, "title", 60, output_path)
+
+    assert len(seen) == 1
+    command = seen[0]
+    assert command[0] == str(binary)
+    assert command[1] == "render"
+    assert command[3] == "ReinTitle"          # the Remotion composition id
+    assert command[4] == str(output_path)
+    assert "--codec=vp9" in command
+    assert "--pixel-format=yuva420p" in command
+    assert "--frames=0-59" in command
+
+
+def test_a_relative_project_path_still_gives_absolute_media_paths(tmp_path, monkeypatch):
+    """`rein render film/project.json` passes a relative base dir. A graphic's
+    cache path then has to be absolute anyway: the sidecar runs with its own cwd,
+    so a relative path wrote the file somewhere else and the render failed with
+    "wrote no file" after a complete, successful encode."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "film" / "assets").mkdir(parents=True)
+    (tmp_path / "film" / "assets" / "a.mp4").write_bytes(b"x")
+    project = Project.model_validate(
+        {
+            "name": "relative",
+            "fps": 30,
+            "width": 640,
+            "height": 360,
+            "media": [{"id": "a", "path": "assets/a.mp4", "kind": "video"}],
+            "tracks": [
+                {
+                    "id": "v1",
+                    "kind": "video",
+                    "clips": [{"kind": "video", "id": "c1", "media": "a", "source_out": "1s", "timeline_start": "0s"}],
+                },
+                {
+                    "id": "g1",
+                    "kind": "graphics",
+                    "clips": [
+                        {
+                            "kind": "graphic",
+                            "id": "t1",
+                            "composition": "title",
+                            "props": {"text": "x"},
+                            "timeline_start": "0s",
+                            "duration": 1,
+                        }
+                    ],
+                },
+            ],
+        }
+    )
+
+    def fake_probe(path: Path) -> MediaProbe:
+        return MediaProbe(duration=2.0, has_video=True, has_audio=True)
+
+    report = validate(project, Path("film"), probe_fn=fake_probe)
+    resolved = report.resolved
+
+    video_path = resolved.tracks["v1"][0].media_path
+    graphic_path = resolved.tracks["g1"][0].media_path
+    assert video_path == (tmp_path / "film" / "assets" / "a.mp4")
+    assert graphic_path.is_absolute()
+    assert graphic_path.parent == tmp_path / "film" / ".rein" / "graphics"

@@ -81,6 +81,12 @@ rein doctor
 Chrome, plus `cd graphics && npm install` once. A project with no graphics clips
 needs neither.
 
+The graphics lane is a Node project of its own, so **a `pip install` has no
+sidecar** and `rein doctor` says so. To use titles from a wheel install, clone the
+repository, run `npm install` in its `graphics/` folder, and point
+`REIN_GRAPHICS_DIR` at it. Everything else — projects, import, cuts, the timeline,
+the index, the render, the editor — is in the wheel.
+
 ## A project is a folder
 
 ```sh

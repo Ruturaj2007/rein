@@ -230,7 +230,11 @@ def resolve(
     source_index: SourceIndex | None = None,
     base_dir: Path | None = None,
 ) -> ResolvedTimeline:
-    base = Path(base_dir) if base_dir is not None else Path(".")
+    # Absolute, always: a decided path is compared against a process's own cwd
+    # further down the line (the Remotion sidecar runs with a different one, and
+    # `rein render film/project.json` would otherwise resolve a graphic's cache
+    # into the sidecar's directory and then not find it)
+    base = Path(base_dir).resolve() if base_dir is not None else Path.cwd()
     fps = project.fps
     markers = _resolve_markers(project, fps)
     clip_ranges: dict[str, tuple[int, int]] = {}

@@ -5,6 +5,38 @@ Notable changes to rein, newest first. The format follows
 `MAJOR.MINOR.PATCH` while it is pre-1.0: a minor bump is a feature, a patch is a
 fix.
 
+## [0.13.1] — 2026-11-06
+
+The release that made the graphics lane work from the command line, and made a
+wheel install say what it does not have.
+
+### Fixed
+
+- **A graphic could never be rendered by `rein render`.** The resolved timeline
+  carried the project's folders exactly as the command was typed, so
+  `rein render film/project.json` produced a *relative* cache path for the
+  graphic. The sidecar runs with its own working directory, so it wrote the
+  rendered WebM beside itself; rein then looked for it relative to yours, did not
+  find it, and failed with "wrote no file" after a complete, successful encode.
+  `resolve` now decides absolute paths, and the leak is a regression test.
+- Remotion exits 0 on some hard failures — a `TypeError` from its own option
+  parsing included — and rein was discarding the output. A missing file now
+  carries the sidecar's own last lines, and the hint says what usually causes it.
+- A `GraphicError` from any command is a message and a hint, not a traceback.
+
+### Added
+
+- `rein doctor` reports the graphics sidecar: where it is, whether `npm install`
+  has run there, and — in a wheel install, where there is none — that the lane
+  needs `REIN_GRAPHICS_DIR`.
+- A wheel install refuses graphics with an instruction instead of telling you to
+  run `npm install` inside `site-packages`.
+
+### Changed
+
+- The source distribution carries the files the README links to: `CHANGELOG.md`,
+  `CONTRIBUTING.md`, `SECURITY.md` and `docs/`.
+
 ## [0.13.0] — 2026-11-06
 
 The release that made it possible to start: a project can be created, footage can
