@@ -12,8 +12,10 @@ name: release
 # One-time setup, once per project, on PyPI → Your projects → Publishing:
 #   Pending publisher · project `rein-video` · owner `Ruturaj2007` · repo `rein`
 #   · workflow `release.yml` · environment `pypi`
-# Until that exists the publish job fails at the last step, and everything before
-# it — tests, build, twine check, the GitHub release — still runs.
+# Then set the repository variable PUBLISH_TO_PYPI=true (Settings → Secrets and
+# variables → Actions → Variables) and the publish job will run. It is off by
+# default so that tagging before that setup is a green run that still produces the
+# GitHub release and its artifacts.
 
 on:
   push:
@@ -64,6 +66,8 @@ jobs:
 
   publish:
     needs: build
+    # Off until PyPI is set up to trust this workflow; see the note at the top.
+    if: vars.PUBLISH_TO_PYPI == 'true'
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
