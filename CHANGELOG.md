@@ -5,7 +5,7 @@ Notable changes to rein, newest first. The format follows
 `MAJOR.MINOR.PATCH` while it is pre-1.0: a minor bump is a feature, a patch is a
 fix.
 
-## [0.13.0] — 2026-11-05
+## [0.13.0] — 2026-11-06
 
 The release that made it possible to start: a project can be created, footage can
 be brought in, and the app has a front door.
