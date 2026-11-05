@@ -408,12 +408,13 @@ def _json_bytes(payload: Any) -> bytes:
     return json.dumps(payload, ensure_ascii=False).encode("utf-8")
 
 
-def make_handler(state: Workspace):
+def make_handler(state: Workspace, *, classic: bool = False):
     """Routes over a workspace, which may have no project open.
 
     Every route that needs a project asks for one through `_project` first, so a
     request that arrives before anything is open gets a 409 naming the reason
-    instead of an exception.
+    instead of an exception. The React app at `/app/` is the surface; `/` sends
+    you there unless `--classic` asks for the older page.
     """
 
     class Handler(BaseHTTPRequestHandler):
@@ -421,6 +422,12 @@ def make_handler(state: Workspace):
 
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             pass
+
+        def _redirect(self, location: str) -> None:
+            self.send_response(302)
+            self.send_header("Location", location)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
 
         def _project(self) -> Any:
             """The open project, or None after answering 409."""
@@ -841,12 +848,13 @@ def make_handler(state: Workspace):
         def do_GET(self) -> None:  # noqa: N802
             route = urllib.parse.urlparse(self.path).path
             if route == "/":
-                self._send(200, PAGE.encode("utf-8"), "text/html; charset=utf-8")
+                if classic:
+                    self._send(200, PAGE.encode("utf-8"), "text/html; charset=utf-8")
+                else:
+                    # the app is the surface; / is the address people type
+                    self._redirect("/app/")
             elif route == "/app":
-                self.send_response(302)
-                self.send_header("Location", "/app/")
-                self.send_header("Content-Length", "0")
-                self.end_headers()
+                self._redirect("/app/")
             elif route.startswith("/app/"):
                 self._serve_app(route)
             elif route == "/api/state":
@@ -906,6 +914,7 @@ def create_server(
     *,
     probe_fn: Callable[[Path], MediaProbe] = default_probe,
     library: Any = None,
+    classic: bool = False,
 ) -> tuple[ThreadingHTTPServer, Workspace]:
     """Serve a workspace. With no project, the app starts on the start screen."""
     workspace = Workspace(
@@ -914,7 +923,7 @@ def create_server(
         probe_fn=probe_fn,
         library=library,
     )
-    server = _PreviewHTTPServer((host, port), make_handler(workspace))
+    server = _PreviewHTTPServer((host, port), make_handler(workspace, classic=classic))
     return server, workspace
 
 
@@ -923,22 +932,20 @@ def serve(
     host: str = "127.0.0.1",
     port: int = DEFAULT_PORT,
     open_browser: bool = True,
-    open_path: str | None = None,
+    classic: bool = False,
 ) -> None:
-    server, workspace = create_server(project_path, host, port)
+    server, workspace = create_server(project_path, host, port, classic=classic)
     bound_host, bound_port = server.server_address[:2]
     url = f"http://{bound_host}:{bound_port}/"
     print(f"preview: {url}", flush=True)
     if workspace.project_path is not None:
         print(f"project: {workspace.project_path.resolve()}", flush=True)
     else:
-        # the start screen only exists in the app, so that is where we point
         print("project: none yet — the app opens on the start screen", flush=True)
-    print(f"app:     {url}app/", flush=True)
-    print("watching for changes; Ctrl-C to stop", flush=True)
+    if classic:
+        print("page:    the classic dashboard (--classic); the app is at /app/", flush=True)
     if open_browser:
-        target = url + (open_path or ("/" if workspace.project_path is not None else "/app/")).lstrip("/")
-        threading.Timer(0.4, lambda: webbrowser.open(target)).start()
+        threading.Timer(0.4, lambda: webbrowser.open(url)).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:

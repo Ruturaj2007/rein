@@ -58,9 +58,6 @@ export default function TopBar({
             Projects
           </button>
         ) : null}
-        <a className="link" href="/">
-          Classic
-        </a>
       </div>
     </header>
   );

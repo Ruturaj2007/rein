@@ -217,12 +217,7 @@ def test_cut_endpoint_refuses_an_unknown_kind(server, project_path):
     assert read_log(project_path) == []
 
 
-def test_dashboard_and_state(server):
-    status, headers, body = get(f"{server}/")
-    assert status == 200
-    assert "text/html" in headers["Content-Type"]
-    assert b"rein preview" in body
-
+def test_state_with_a_project_open(server):
     snapshot = state(server)
     assert snapshot["project"]["name"] == "preview-test"
     assert snapshot["preview"]["status"] in {"rendering", "ready"}
@@ -945,3 +940,32 @@ def test_the_whole_front_door_then_an_edit(space):
     assert status == 200, result
     assert result["ok"] is True
     assert state(base)["timeline"]["tracks"][0]["clips"][0]["speed"] == 2
+
+
+def test_root_sends_you_to_the_app(space, app_dist_dir):
+    """`/` is the address people type; the app is the surface there."""
+    base, _workspace, _tmp = space
+    status, headers, body = get(f"{base}/")
+    assert status == 200
+    assert b"<title>rein app</title>" in body  # urllib followed the redirect
+    assert headers["Content-Type"].startswith("text/html")
+
+
+def test_classic_serves_the_older_page(tmp_path, app_dist_dir):
+    from rein.workspace import Library
+
+    httpd, _workspace = preview.create_server(
+        None, "127.0.0.1", 0, library=Library(tmp_path / "home"), classic=True
+    )
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{httpd.server_address[1]}"
+    try:
+        status, _headers, body = get(f"{base}/")
+        assert status == 200
+        assert b"rein preview" in body
+        assert b"<title>rein app</title>" not in body
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        thread.join(timeout=5)

@@ -398,7 +398,7 @@ def cmd_preview(args) -> int:
         host=args.host,
         port=args.port,
         open_browser=not args.no_browser,
-        open_path="/app/" if (args.app or args.project is None) else None,
+        classic=args.classic,
     )
     return 0
 
@@ -1068,9 +1068,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--no-browser", action="store_true", help="do not open a browser")
     p.add_argument(
-        "--app",
+        "--classic",
         action="store_true",
-        help="open the React app at /app/ instead of the classic page",
+        help="serve the older server-rendered dashboard at / instead of the app",
     )
     p.set_defaults(func=cmd_preview)
 
