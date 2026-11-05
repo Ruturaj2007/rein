@@ -168,7 +168,17 @@ def validate(
     if len([t for t in project.tracks if t.kind == "graphics"]) > 1:
         err("UNSUPPORTED_LAYOUT", "tracks", "v1 supports at most one graphics track")
     if not any(c.kind == "video" for t in project.tracks for c in t.clips):
-        err("NO_VIDEO_CLIPS", "tracks", "project has no video clips")
+        # A project with media in it and nothing placed yet is a normal working
+        # state: an import lands the media and its clip together, and undo has
+        # to be able to walk back to an empty timeline. What actually needs
+        # protecting is the render, so this warns here and the renderer refuses
+        # an empty picture at the point where it matters.
+        warn(
+            "NO_VIDEO_CLIPS",
+            "tracks",
+            "there are no video clips yet, so there is nothing to render",
+            "`rein first-cut` lays everything imported end to end",
+        )
 
     if report.errors:
         return report

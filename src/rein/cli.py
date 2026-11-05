@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -9,6 +12,14 @@ from pathlib import Path
 from . import __version__
 from .agent import AgentError, OpenAIClient, UserAbort, run_agent
 from .captions import build_cues, write_srt
+from .create import (
+    MUSIC_GAIN_DB,
+    CreateError,
+    add_files,
+    create_project,
+    occupied_tracks,
+    rebuild_first_cut,
+)
 from .duck import build_windows
 from .indexer import IndexBuildError, index_project
 from .media import MediaError
@@ -383,11 +394,11 @@ def cmd_mcp(args) -> int:
 
 def cmd_preview(args) -> int:
     serve_preview(
-        Path(args.project),
+        args.project,
         host=args.host,
         port=args.port,
         open_browser=not args.no_browser,
-        open_path="/app/" if args.app else "/",
+        open_path="/app/" if (args.app or args.project is None) else None,
     )
     return 0
 
@@ -770,12 +781,254 @@ def cmd_demo(args) -> int:
     return 0
 
 
+def _size(text: str) -> tuple[int, int]:
+    match = re.fullmatch(r"(\d+)\s*[x×]\s*(\d+)", text.strip())
+    if not match:
+        raise argparse.ArgumentTypeError("canvas is WxH, e.g. 1920x1080")
+    return int(match.group(1)), int(match.group(2))
+
+
+def _fail(exc: CreateError) -> int:
+    print(f"{exc.code}: {exc.message}", file=sys.stderr)
+    if exc.hint:
+        print(f"  hint: {exc.hint}", file=sys.stderr)
+    return 1
+
+
+def cmd_new(args) -> int:
+    width, height = args.size
+    try:
+        path, summary = create_project(
+            args.directory,
+            name=args.name,
+            fps=args.fps,
+            width=width,
+            height=height,
+            sample_rate=args.sample_rate,
+            files=args.media or [],
+            copy_files=not args.reference,
+            first_cut=not args.no_first_cut,
+            gain_db=args.gain_db,
+            force=args.force,
+        )
+    except CreateError as exc:
+        return _fail(exc)
+
+    print(f"created {path}")
+    for item in summary["media"]:
+        print(f"  imported {item['id']} ({item['kind']})  {item['path']}")
+    if summary["ops"]:
+        print(f"  first cut: {summary['clips']} clip(s) laid end to end (creation is not an edit, so no undo)")
+    else:
+        print("  no footage yet: `rein add <project> <files...>` then `rein first-cut <project>`")
+    print()
+    print("next:")
+    print(f"  rein index   {path}   transcript, shots, silences, beats")
+    print(f"  rein preview {path}   the editor, with the agent beside you")
+    print(f"  rein render  {path}   write the picture out")
+    if args.index and summary["media"]:
+        return cmd_index(argparse.Namespace(project=str(path), force=False))
+    return 0
+
+
+def cmd_add(args) -> int:
+    try:
+        result = add_files(
+            args.project,
+            args.media,
+            copy_files=not args.reference,
+            clip=not args.no_clip,
+            gain_db=args.gain_db,
+        )
+    except CreateError as exc:
+        return _fail(exc)
+
+    for item in result["added"]:
+        print(f"imported {item['id']} ({item['kind']})  {item['path']}")
+        if item.get("clip_id"):
+            print(f"  placed clip {item['clip_id']!r} on {item['track']}")
+        print(f"  #{item['seq']} {' + '.join(item['steps'])}")
+    for item in result["refused"]:
+        error = item["error"]
+        print(f"refused {item['file']}: {error['code']}: {error['message']}", file=sys.stderr)
+        if error.get("hint"):
+            print(f"  hint: {error['hint']}", file=sys.stderr)
+    if not result["added"]:
+        return 1
+    if args.index:
+        return cmd_index(argparse.Namespace(project=args.project, force=False))
+    return 0
+
+
+def cmd_first_cut(args) -> int:
+    path = Path(args.project)
+    project, base_dir = _load(args.project)
+    report = validate(project, base_dir)
+    if not report.ok:
+        print("this project has errors to fix first:", file=sys.stderr)
+        _print_report(report)
+        return 1
+
+    occupied = occupied_tracks(project.model_dump(mode="json"))
+    if occupied and not args.force:
+        print(
+            f"a first cut replaces every clip on {', '.join(occupied)}; "
+            "add --force if that is what you want",
+            file=sys.stderr,
+        )
+        print("  it is one undoable edit: `rein undo` brings your cut back", file=sys.stderr)
+        return 1
+
+    result = rebuild_first_cut(path, gain_db=args.gain_db)
+    if not result["ok"]:
+        error = result["error"]
+        print(f"first cut failed: {error['code']}: {error['message']}", file=sys.stderr)
+        if error.get("hint"):
+            print(f"  hint: {error['hint']}", file=sys.stderr)
+        return 1
+    print(f"  #{result['seq']} {' + '.join(result['steps'])}")
+    print(f"laid {result['clips']} clip(s) end to end, as one edit — `rein undo` takes them back")
+    return 0
+
+
+def cmd_doctor(args) -> int:
+    """What this machine has, and what is missing for what."""
+
+    def tool(command: str, *flags: str) -> tuple[str, str]:
+        found = shutil.which(command)
+        if not found:
+            return "missing", ""
+        try:
+            done = subprocess.run(
+                [command, *flags], capture_output=True, text=True, timeout=20
+            )
+        except (OSError, subprocess.SubprocessError):
+            return found, ""
+        first = ((done.stdout or done.stderr or "").strip().splitlines() or [""])[0]
+        return found, first[:60]
+
+    rows: list[tuple[str, str, str]] = []
+
+    version = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
+    python_ok = sys.version_info >= (3, 11)
+    rows.append(("python", version + ("" if python_ok else "  (rein needs 3.11+)"),
+                 "ok" if python_ok else "too old"))
+    for name, flags, why in (
+        ("ffmpeg", ("-version",), "rendering"),
+        ("ffprobe", ("-version",), "reading media"),
+    ):
+        found, version_line = tool(name, *flags)
+        rows.append((name, found if found == "missing" else f"{found}  {version_line}",
+                     "ok" if found != "missing" else f"needed for {why}"))
+    node, node_line = tool("node", "--version")
+    rows.append(("node", node_line or node, "ok" if node != "missing" else "needed for graphics"))
+    chrome = next(
+        (
+            path
+            for path in (
+                "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+                "/Applications/Chromium.app/Contents/MacOS/Chromium",
+                shutil.which("google-chrome") or "",
+                shutil.which("chromium") or "",
+            )
+            if path and Path(path).exists()
+        ),
+        None,
+    )
+    rows.append(("chrome", chrome or "missing", "ok" if chrome else "needed for graphics"))
+
+    models = Path.home() / ".cache" / "huggingface" / "hub"
+    local = sorted(
+        entry.name.replace("models--", "").replace("--", "/")
+        for entry in models.glob("models--*whisper*")
+    ) if models.exists() else []
+    rows.append(
+        (
+            "whisper",
+            ", ".join(local) if local else "no model downloaded yet",
+            "ok" if local else "the first `rein index` downloads about 460 MB",
+        )
+    )
+
+    key = os.environ.get("TOKENHARBOR_API_KEY") or ""
+    env_file = Path(args.project).parent / ".env" if args.project else Path(".env")
+    if not key and env_file.exists():
+        key = next(
+            (
+                line.split("=", 1)[1].strip()
+                for line in env_file.read_text(encoding="utf-8").splitlines()
+                if line.startswith("TOKENHARBOR_API_KEY=")
+            ),
+            "",
+        )
+    rows.append(
+        (
+            "agent key",
+            "set" if key else "not set",
+            "ok" if key else "`rein agent` needs TOKENHARBOR_API_KEY",
+        )
+    )
+
+    width = max(len(name) for name, _, _ in rows)
+    for name, value, state in rows:
+        print(f"{name:<{width}}  {value:<70}  {state}")
+    print()
+    blocking = [name for name, _, state in rows if state.startswith("needed")]
+    if blocking:
+        print(f"rein can index and render without: {', '.join(blocking)}")
+    else:
+        print("this machine can do everything rein does")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="rein", description="A harness for LLM video editing"
     )
     parser.add_argument("--version", action="version", version=f"rein {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("new", help="create a project, with footage if you have it")
+    p.add_argument("directory", help="folder to create, or a path ending in .json")
+    p.add_argument("--name", help="project name (default: the folder name)")
+    p.add_argument("--media", nargs="+", metavar="FILE", help="footage to import and lay out")
+    p.add_argument("--fps", type=int, default=30, help="timeline frame rate (default 30)")
+    p.add_argument("--size", type=_size, default=(1920, 1080), metavar="WxH",
+                   help="canvas, e.g. 1920x1080 or 1080x1920 (default 1920x1080)")
+    p.add_argument("--sample-rate", type=int, default=48000, dest="sample_rate")
+    p.add_argument("--gain-db", type=float, default=MUSIC_GAIN_DB, dest="gain_db",
+                   help=f"level for imported audio clips (default {MUSIC_GAIN_DB:g} dB)")
+    p.add_argument("--reference", action="store_true",
+                   help="point at the files where they are instead of copying them in")
+    p.add_argument("--no-first-cut", action="store_true", dest="no_first_cut",
+                   help="import the footage but lay no clips")
+    p.add_argument("--index", action="store_true", help="index the footage straight away")
+    p.add_argument("--force", action="store_true", help="overwrite an existing project file")
+    p.set_defaults(func=cmd_new)
+
+    p = sub.add_parser("add", help="bring footage into a project")
+    p.add_argument("project")
+    p.add_argument("media", nargs="+", metavar="FILE")
+    p.add_argument("--gain-db", type=float, default=MUSIC_GAIN_DB, dest="gain_db",
+                   help=f"level for imported audio clips (default {MUSIC_GAIN_DB:g} dB)")
+    p.add_argument("--reference", action="store_true",
+                   help="point at the files where they are instead of copying them in")
+    p.add_argument("--no-clip", action="store_true", dest="no_clip",
+                   help="import the files without placing clips")
+    p.add_argument("--index", action="store_true", help="index the new files straight away")
+    p.set_defaults(func=cmd_add)
+
+    p = sub.add_parser("first-cut", help="lay every imported file end to end, as one edit")
+    p.add_argument("project")
+    p.add_argument("--gain-db", type=float, default=MUSIC_GAIN_DB, dest="gain_db",
+                   help=f"level for audio clips (default {MUSIC_GAIN_DB:g} dB)")
+    p.add_argument("--force", action="store_true",
+                   help="replace the clips already on the tracks")
+    p.set_defaults(func=cmd_first_cut)
+
+    p = sub.add_parser("doctor", help="what this machine has, and what is missing")
+    p.add_argument("project", nargs="?", help="optional project, to find its .env")
+    p.set_defaults(func=cmd_doctor)
 
     p = sub.add_parser("validate", help="validate a project file")
     p.add_argument("project")
@@ -809,8 +1062,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--read-only", action="store_true", help="expose only the read tools")
     p.set_defaults(func=cmd_mcp)
 
-    p = sub.add_parser("preview", help="serve a live localhost preview")
-    p.add_argument("project")
+    p = sub.add_parser("preview", help="serve the editor: a project, or the start screen")
+    p.add_argument("project", nargs="?", help="project to open (omit for the start screen)")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--no-browser", action="store_true", help="do not open a browser")

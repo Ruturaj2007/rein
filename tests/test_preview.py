@@ -667,3 +667,281 @@ def test_app_reports_missing_build(server, monkeypatch):
     status, _headers, body = get(f"{server}/app/")
     assert status == 503
     assert b"npm run build" in body
+
+
+# -- the front door: a workspace with nothing open, and the routes that fill it
+
+
+BOUNDARY = "----rein-preview-test"
+
+
+def fake_probe(path: Path):
+    """A probe for the front-door tests: no ffmpeg, just a suffix."""
+    from rein.media import MediaError, MediaProbe
+
+    if path.suffix.lower() == ".mp4":
+        return MediaProbe(duration=2.0, has_video=True, has_audio=True)
+    if path.suffix.lower() == ".wav":
+        return MediaProbe(duration=8.0, has_video=False, has_audio=True)
+    raise MediaError(f"ffprobe failed for {path.name}: not media")
+
+
+def multipart(parts: list[tuple[str, bytes]]) -> tuple[bytes, str]:
+    body = b""
+    for filename, payload in parts:
+        body += f"--{BOUNDARY}\r\n".encode()
+        body += (
+            f'Content-Disposition: form-data; name="files"; filename="{filename}"\r\n'
+        ).encode()
+        body += b"Content-Type: application/octet-stream\r\n\r\n" + payload + b"\r\n"
+    body += f"--{BOUNDARY}--\r\n".encode()
+    return body, f"multipart/form-data; boundary={BOUNDARY}"
+
+
+def upload(base: str, parts: list[tuple[str, bytes]]):
+    body, content_type = multipart(parts)
+    request = urllib.request.Request(
+        base + "/api/import", data=body, method="POST", headers={"Content-Type": content_type}
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            raw, status = response.read(), response.status
+    except urllib.error.HTTPError as exc:
+        raw, status = exc.read(), exc.code
+    try:
+        return status, json.loads(raw)
+    except ValueError:
+        return status, {"raw": raw.decode("utf-8", "replace")}
+
+
+@pytest.fixture
+def space(tmp_path):
+    """A server with no project open: the app starts on the start screen."""
+    from rein.workspace import Library
+
+    httpd, workspace = preview.create_server(
+        None, "127.0.0.1", 0, probe_fn=fake_probe, library=Library(tmp_path / "home")
+    )
+    workspace.default_dir = tmp_path / "films"
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{httpd.server_address[1]}", workspace, tmp_path
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        thread.join(timeout=5)
+
+
+def test_state_without_a_project(space):
+    base, _workspace, _tmp = space
+    snapshot = state(base)
+    assert snapshot["project"] is None
+    assert snapshot["workspace"]["open"] is False
+    assert snapshot["workspace"]["recents"] == []
+    assert snapshot["workspace"]["default_dir"].endswith("films")
+    assert snapshot["workspace"]["job"]["running"] is False
+
+
+def test_project_routes_refuse_when_nothing_is_open(space):
+    base, _workspace, _tmp = space
+    for path, payload in (
+        ("/api/edit", {"op": "remove_clip", "args": {"track": "v1", "clip_id": "c1"}}),
+        ("/api/undo", {}),
+        ("/api/first-cut", {}),
+        ("/api/index", {}),
+        ("/api/agent", {"prompt": "go"}),
+    ):
+        status, result = post(base, path, payload)
+        assert status == 409, (path, result)
+        assert result["error"]["code"] == "NO_PROJECT", (path, result)
+    status, _headers, _body = get(f"{base}/preview.mp4")
+    assert status == 409
+
+
+def test_create_a_project_from_the_start_screen(space):
+    base, workspace, tmp = space
+    status, result = post(
+        base,
+        "/api/project/new",
+        {"name": "cut-01", "directory": str(tmp / "films"), "fps": 24, "width": 1080, "height": 1920},
+    )
+    assert status == 200, result
+    project_path = Path(result["created"])
+    assert project_path == tmp / "films" / "cut-01" / "project.json"
+    assert project_path.exists()
+
+    snapshot = state(base)
+    assert snapshot["project"]["path"] == str(project_path.resolve())
+    assert snapshot["project"]["name"] == "cut-01"
+    assert snapshot["workspace"]["open"] is True
+    assert [entry["path"] for entry in snapshot["workspace"]["recents"]] == [
+        str(project_path.resolve())
+    ]
+    # nothing is placed yet, so there is nothing to render and nothing to undo
+    assert snapshot["preview"]["status"] == "idle"
+    assert snapshot["can_undo"] is False
+
+
+def test_create_refuses_nonsense_with_a_reason(space):
+    base, workspace, tmp = space
+    status, result = post(base, "/api/project/new", {"name": "odd", "directory": str(tmp / "films"), "width": 1081})
+    assert status == 409 and result["error"]["code"] == "BAD_ARGS"
+    assert "even" in result["error"]["message"]
+
+    status, result = post(base, "/api/project/new", {"name": "", "directory": str(tmp / "films")})
+    assert status == 409 and result["error"]["code"] == "NO_NAME"
+    assert workspace.is_open is False
+
+
+def test_import_an_upload_and_undo_it(space):
+    base, workspace, tmp = space
+    post(base, "/api/project/new", {"name": "cut-01", "directory": str(tmp / "films")})
+
+    status, result = upload(base, [("take-a.mp4", b"A" * 500), ("take-b.mp4", b"B" * 400)])
+    assert status == 200, result
+    assert [item["id"] for item in result["added"]] == ["take-a", "take-b"]
+    assert result["skipped"] == []
+    assert result["added"][0]["clip_id"] == "take-a"
+
+    assets = tmp / "films" / "cut-01" / "assets"
+    assert sorted(path.name for path in assets.iterdir()) == ["take-a.mp4", "take-b.mp4"]
+    assert (assets / "take-a.mp4").read_bytes() == b"A" * 500
+
+    snapshot = state(base)
+    clips = snapshot["timeline"]["tracks"][0]["clips"]
+    assert [clip["id"] for clip in clips] == ["take-a", "take-b"]
+    assert snapshot["can_undo"] is True
+
+    status, result = post(base, "/api/undo", {})
+    assert status == 200 and result["ok"] is True
+    snapshot = state(base)
+    # one import is one edit, so one undo takes the newest file back out
+    assert [clip["id"] for clip in snapshot["timeline"]["tracks"][0]["clips"]] == ["take-a"]
+    assert [item["id"] for item in snapshot["timeline"]["media"]] == ["take-a"]
+    # undo removes the media entry but leaves the uploaded file on disk
+    assert (assets / "take-b.mp4").exists()
+
+    post(base, "/api/undo", {})
+    # the last undo takes the lane out with it: importing created it
+    assert state(base)["timeline"]["tracks"] == []
+
+
+def test_import_skips_what_is_not_media_and_imports_the_rest(space):
+    base, workspace, tmp = space
+    post(base, "/api/project/new", {"name": "cut-01", "directory": str(tmp / "films")})
+    status, result = upload(
+        base,
+        [("cover.png", b"PNG"), ("take-a.mp4", b"A" * 100), ("notes.txt", b"hi")],
+    )
+    assert status == 200, result
+    assert [item["id"] for item in result["added"]] == ["take-a"]
+    assert result["skipped"] == ["cover.png", "notes.txt"]
+    assert [path.name for path in (tmp / "films" / "cut-01" / "assets").iterdir()] == ["take-a.mp4"]
+
+
+def test_import_of_nothing_usable_is_refused(space):
+    base, workspace, tmp = space
+    post(base, "/api/project/new", {"name": "cut-01", "directory": str(tmp / "films")})
+    status, result = upload(base, [("cover.png", b"PNG")])
+    assert status == 400
+    assert result["error"]["code"] == "NO_MEDIA"
+    assert (tmp / "films" / "cut-01" / "assets").exists() is False or not list(
+        (tmp / "films" / "cut-01" / "assets").iterdir()
+    )
+
+
+def test_open_and_close_a_project(space):
+    base, workspace, tmp = space
+    post(base, "/api/project/new", {"name": "cut-01", "directory": str(tmp / "films")})
+    project_path = workspace.project_path
+
+    status, result = post(base, "/api/project/close", {})
+    assert status == 200 and result["project"] is None
+    assert state(base)["project"] is None
+
+    status, result = post(base, "/api/project/open", {"path": str(project_path)})
+    assert status == 200 and Path(result["project"]) == project_path.resolve()
+
+    status, result = post(base, "/api/project/open", {"path": str(tmp / "nowhere")})
+    assert status == 409 and result["error"]["code"] == "PROJECT_NOT_FOUND"
+
+    status, result = post(base, "/api/project/open", {"path": ""})
+    assert status == 409 and result["error"]["code"] == "NO_PATH"
+
+
+def test_first_cut_endpoint_lays_what_was_imported(space):
+    base, workspace, tmp = space
+    post(base, "/api/project/new", {"name": "cut-01", "directory": str(tmp / "films")})
+    upload(base, [("take-a.mp4", b"A" * 100), ("take-b.mp4", b"B" * 100)])
+
+    # take one clip off, so the cut has something to lay
+    status, result = post(
+        base, "/api/edit", {"op": "remove_clip", "args": {"track": "v1", "clip_id": "take-b"}}
+    )
+    assert status == 200, result
+    assert [clip["id"] for clip in state(base)["timeline"]["tracks"][0]["clips"]] == ["take-a"]
+
+    status, result = post(base, "/api/first-cut", {"gain_db": -20})
+    assert status == 200, result
+    assert result["ok"] is True and result["clips"] == 2
+    snapshot = state(base)
+    assert [clip["id"] for clip in snapshot["timeline"]["tracks"][0]["clips"]] == [
+        "take-a",
+        "take-b",
+    ]
+    assert snapshot["can_undo"] is True
+
+    # one edit, so one undo takes the whole cut back
+    status, result = post(base, "/api/undo", {})
+    assert status == 200 and result["ok"] is True
+    assert [clip["id"] for clip in state(base)["timeline"]["tracks"][0]["clips"]] == ["take-a"]
+
+
+def test_index_endpoint_reports_progress(space, monkeypatch):
+    import rein.workspace as workspace_module
+
+    def fake_index(project_path, *, force=False, progress=None):
+        progress("transcribing take-a")
+        progress("beat grid")
+        return {"indexed": [{"id": "take-a"}], "skipped": [], "db": "x", "elapsed_s": 0.0}
+
+    monkeypatch.setattr(workspace_module, "index_project", fake_index)
+
+    base, workspace, tmp = space
+    post(base, "/api/project/new", {"name": "cut-01", "directory": str(tmp / "films")})
+    upload(base, [("take-a.mp4", b"A" * 100)])
+
+    status, result = post(base, "/api/index", {})
+    assert status == 200 and result["ok"] is True
+    snapshot = wait_for(base, lambda s: s["workspace"]["job"]["done"])
+    job = snapshot["workspace"]["job"]
+    assert job["error"] is None
+    assert job["lines"] == ["transcribing take-a", "beat grid"]
+
+    # the second while the first is queued would collide, not queue
+    status, result = post(base, "/api/index", {})
+    assert status in (200, 409)
+
+
+def test_the_whole_front_door_then_an_edit(space):
+    """Create, import, cut, then edit: the editor is reachable after the door."""
+    base, workspace, tmp = space
+    post(base, "/api/project/new", {"name": "cut-01", "directory": str(tmp / "films")})
+    upload(base, [("take-a.mp4", b"A" * 100), ("take-b.mp4", b"B" * 100)])
+    status, result = post(base, "/api/first-cut", {})
+    assert status == 200, result
+
+    snapshot = state(base)
+    assert snapshot["workspace"]["open"] is True
+    assert [clip["id"] for clip in snapshot["timeline"]["tracks"][0]["clips"]] == [
+        "take-a",
+        "take-b",
+    ]
+
+    status, result = post(
+        base, "/api/edit", {"op": "set_speed", "args": {"track": "v1", "clip_id": "take-a", "speed": 2}}
+    )
+    assert status == 200, result
+    assert result["ok"] is True
+    assert state(base)["timeline"]["tracks"][0]["clips"][0]["speed"] == 2

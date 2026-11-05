@@ -94,6 +94,21 @@ def _require_clip_args(args: dict[str, Any]) -> tuple[str, str]:
     return track_id, clip_id
 
 
+def _checked_track(value: Any) -> dict[str, Any]:
+    """A track added by hand still has to look like one."""
+    if not isinstance(value, dict) or not isinstance(value.get("id"), str):
+        raise OpError("BAD_ARGS", "add_track needs a track object with an id")
+    if value.get("kind") not in ("video", "audio", "graphics"):
+        raise OpError(
+            "BAD_ARGS",
+            f"track kind is video, audio or graphics, got {value.get('kind')!r}",
+        )
+    clips = value.get("clips")
+    if clips is not None and not isinstance(clips, list):
+        raise OpError("BAD_ARGS", "a track's clips must be a list")
+    return value
+
+
 def build_inverse(doc: dict[str, Any], op: str, args: dict[str, Any]) -> dict[str, Any]:
     """Return the op that would undo ``op``/``args`` on ``doc``."""
     if op == "add_clip":
@@ -279,7 +294,80 @@ def build_inverse(doc: dict[str, Any], op: str, args: dict[str, Any]) -> dict[st
             raise OpError("BAD_ARGS", "markers must be a list")
         return {"op": "set_markers", "args": {"markers": doc.get("markers", [])}}
 
+    if op == "add_media":
+        media = args.get("media")
+        if not isinstance(media, dict) or not isinstance(media.get("id"), str):
+            raise OpError("BAD_ARGS", "add_media needs a media object with an id")
+        if any(item["id"] == media["id"] for item in doc.get("media", [])):
+            raise OpError("DUP_MEDIA_ID", f"media id {media['id']!r} already exists")
+        return {"op": "remove_media", "args": {"id": media["id"]}}
+
+    if op == "remove_media":
+        media_id = args.get("id")
+        if not isinstance(media_id, str):
+            raise OpError("BAD_ARGS", "remove_media needs an id")
+        entry = next((item for item in doc.get("media", []) if item["id"] == media_id), None)
+        if entry is None:
+            raise OpError("NO_MEDIA", f"media {media_id!r} does not exist")
+        return {"op": "add_media", "args": {"media": copy.deepcopy(entry)}}
+
+    if op == "add_track":
+        track = _checked_track(args.get("track"))
+        if any(item["id"] == track["id"] for item in doc.get("tracks", [])):
+            raise OpError("DUP_TRACK_ID", f"track id {track['id']!r} already exists")
+        return {"op": "remove_track", "args": {"id": track["id"]}}
+
+    if op == "remove_track":
+        track_id = args.get("id")
+        if not isinstance(track_id, str):
+            raise OpError("BAD_ARGS", "remove_track needs an id")
+        track = next((item for item in doc.get("tracks", []) if item["id"] == track_id), None)
+        if track is None:
+            raise OpError("NO_TRACK", f"track {track_id!r} does not exist")
+        if track.get("clips"):
+            raise OpError(
+                "TRACK_NOT_EMPTY",
+                f"track {track_id!r} still holds {len(track['clips'])} clip(s)",
+                "remove or move the clips first; the last clip on the bed is the picture",
+            )
+        return {
+            "op": "add_track",
+            "args": {
+                "track": copy.deepcopy(track),
+                "index": doc.get("tracks", []).index(track),
+            },
+        }
+
+    if op == "batch":
+        steps = _batch_steps(args)
+        scratch = copy.deepcopy(doc)
+        inverses: list[dict[str, Any]] = []
+        for name, step_args in steps:
+            inverses.append(build_inverse(scratch, name, step_args))
+            apply_op(scratch, name, step_args)
+        # undo runs the inverses backwards, like rewinding a tape
+        return {"op": "batch", "args": {"ops": list(reversed(inverses))}}
+
     raise OpError("UNKNOWN_OP", f"unknown op {op!r}")
+
+
+def _batch_steps(args: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """Validate a batch's step list, without running it."""
+    steps = args.get("ops")
+    if not isinstance(steps, list) or not steps:
+        raise OpError("BAD_ARGS", "batch needs a non-empty ops list")
+    out: list[tuple[str, dict[str, Any]]] = []
+    for step in steps:
+        if not isinstance(step, dict) or not isinstance(step.get("op"), str):
+            raise OpError("BAD_ARGS", "every batch step needs an op")
+        name = step["op"]
+        if name == "batch":
+            raise OpError("BAD_ARGS", "a batch cannot hold another batch")
+        step_args = step.get("args") or {}
+        if not isinstance(step_args, dict):
+            raise OpError("BAD_ARGS", f"the args of a {name} step must be an object")
+        out.append((name, step_args))
+    return out
 
 
 def apply_op(doc: dict[str, Any], op: str, args: dict[str, Any]) -> None:
@@ -553,6 +641,60 @@ def apply_op(doc: dict[str, Any], op: str, args: dict[str, Any]) -> None:
         if not isinstance(markers, list):
             raise OpError("BAD_ARGS", "markers must be a list")
         doc["markers"] = markers
+        return
+
+    if op == "add_media":
+        media = args.get("media")
+        if not isinstance(media, dict) or not isinstance(media.get("id"), str):
+            raise OpError("BAD_ARGS", "add_media needs a media object with an id")
+        if any(item["id"] == media["id"] for item in doc.get("media", [])):
+            raise OpError("DUP_MEDIA_ID", f"media id {media['id']!r} already exists")
+        doc.setdefault("media", []).append(copy.deepcopy(media))
+        return
+
+    if op == "remove_media":
+        media_id = args.get("id")
+        if not isinstance(media_id, str):
+            raise OpError("BAD_ARGS", "remove_media needs an id")
+        media = doc.get("media", [])
+        index = next((i for i, item in enumerate(media) if item["id"] == media_id), None)
+        if index is None:
+            raise OpError("NO_MEDIA", f"media {media_id!r} does not exist")
+        media.pop(index)
+        return
+
+    if op == "add_track":
+        track = _checked_track(args.get("track"))
+        tracks = doc.setdefault("tracks", [])
+        if any(item["id"] == track["id"] for item in tracks):
+            raise OpError("DUP_TRACK_ID", f"track id {track['id']!r} already exists")
+        index = args.get("index")
+        if isinstance(index, int) and 0 <= index < len(tracks):
+            tracks.insert(index, copy.deepcopy(track))
+        else:
+            tracks.append(copy.deepcopy(track))
+        return
+
+    if op == "remove_track":
+        track_id = args.get("id")
+        if not isinstance(track_id, str):
+            raise OpError("BAD_ARGS", "remove_track needs an id")
+        tracks = doc.get("tracks", [])
+        index = next((i for i, item in enumerate(tracks) if item["id"] == track_id), None)
+        if index is None:
+            raise OpError("NO_TRACK", f"track {track_id!r} does not exist")
+        if tracks[index].get("clips"):
+            raise OpError(
+                "TRACK_NOT_EMPTY",
+                f"track {track_id!r} still holds {len(tracks[index]['clips'])} clip(s)",
+                "remove or move the clips first; the last clip on the bed is the picture",
+            )
+        tracks.pop(index)
+        return
+
+    if op == "batch":
+        for name, step_args in _batch_steps(args):
+            apply_op(doc, name, step_args)
         return
 
     raise OpError("UNKNOWN_OP", f"unknown op {op!r}")

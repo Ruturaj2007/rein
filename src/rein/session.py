@@ -122,6 +122,27 @@ class EditSession:
         with _write_lock(self.project_path):
             return self._apply(op, args, author=author, note=note)
 
+    def apply_many(
+        self,
+        steps: list[tuple[str, dict[str, Any]]],
+        *,
+        author: str | None = None,
+        note: str | None = None,
+    ) -> dict[str, Any]:
+        """Apply a plan atomically: one validated final state, one record, one undo.
+
+        Single ops validate after every change, which means any project state
+        that is only valid once a *set* of edits has landed — importing the
+        first clip into an empty project, laying a first cut — cannot be
+        reached one op at a time. A batch is the same guarantee applied to the
+        final state: the copy is validated once, and if anything refuses,
+        nothing was written.
+        """
+        if not steps:
+            return _refusal("BAD_ARGS", "nothing to apply")
+        ops = [{"op": name, "args": args} for name, args in steps]
+        return self.apply("batch", {"ops": ops}, author=author, note=note)
+
     def _apply(
         self,
         op: str,

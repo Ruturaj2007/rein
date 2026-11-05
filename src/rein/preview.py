@@ -23,6 +23,7 @@ from typing import Any, Callable
 from .agent_run import AgentRun
 from .comments import CommentError, add_comment, read_comments, set_resolved
 from .compositions import COMPOSITIONS
+from .create import ASSETS_DIR, MUSIC_GAIN_DB
 from .duck import build_windows
 from .indexer import SCHEMA_VERSION, db_path
 from .media import MediaProbe, probe as default_probe
@@ -30,8 +31,10 @@ from .project import ProjectFileError, load_project
 from .render import RenderError, render
 from .session import EditSession, SessionError, read_log
 from .timeline_tools import ToolBox
+from .upload import UploadError, cleanup as cleanup_uploads, receive as receive_uploads
 from .validator import Report, validate
 from .view import issues_payload, timeline_payload
+from .workspace import Workspace, WorkspaceError
 
 DEFAULT_PORT = 8765
 
@@ -125,6 +128,16 @@ class PreviewState:
 
     # -- internals ---------------------------------------------------------
 
+    def _renderable(self) -> bool:
+        """Is there a picture to render, or is the project still empty?"""
+        report = self._report
+        if report is None or not report.ok or report.resolved is None:
+            return False
+        return any(
+            report.resolved.tracks.get(track_id)
+            for track_id in report.resolved.video_track_ids
+        )
+
     def _current_signature(self) -> tuple[int, int] | None:
         try:
             stat = self.project_path.stat()
@@ -153,7 +166,9 @@ class PreviewState:
     def _ensure_render(self, signature: tuple[int, int] | None) -> None:
         if signature is None:
             return
-        if self._report is None or not self._report.ok or self._report.resolved is None:
+        if not self._renderable():
+            # nothing is placed yet: leave the empty state alone rather than
+            # failing a render of a film with no picture
             return
         with self._lock:
             if signature in (
@@ -296,7 +311,9 @@ class PreviewState:
         elif rendering:
             status = "rendering"
         elif ok and not ready:
-            status = "rendering"
+            # a valid project with nothing placed yet is idle, not "rendering
+            # forever": there is no render coming
+            status = "rendering" if self._renderable() else "idle"
         elif ready:
             status = "ready"
         else:
@@ -391,12 +408,51 @@ def _json_bytes(payload: Any) -> bytes:
     return json.dumps(payload, ensure_ascii=False).encode("utf-8")
 
 
-def make_handler(state: PreviewState):
+def make_handler(state: Workspace):
+    """Routes over a workspace, which may have no project open.
+
+    Every route that needs a project asks for one through `_project` first, so a
+    request that arrives before anything is open gets a 409 naming the reason
+    instead of an exception.
+    """
+
     class Handler(BaseHTTPRequestHandler):
         server_version = "rein-preview"
 
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             pass
+
+        def _project(self) -> Any:
+            """The open project, or None after answering 409."""
+            if state.preview is None:
+                self._send(
+                    409,
+                    _json_bytes(
+                        {
+                            "ok": False,
+                            "error": {
+                                "code": "NO_PROJECT",
+                                "message": "no project is open",
+                                "hint": "create one from the start screen, or `rein new`",
+                            },
+                        }
+                    ),
+                    "application/json",
+                )
+                return None
+            return state.preview
+
+        def _workspace_action(self, action: Callable[[dict[str, Any]], Any], ok: int = 200) -> None:
+            """Run a workspace action against a guarded JSON payload."""
+            payload = self._guarded_payload()
+            if payload is None:
+                return
+            try:
+                result = action(payload)
+            except WorkspaceError as exc:
+                self._send(409, _json_bytes(exc.payload()), "application/json")
+                return
+            self._send(ok, _json_bytes(result), "application/json")
 
         def _send(self, status: int, body: bytes, content_type: str, cache: str = "no-store") -> None:
             self.send_response(status)
@@ -450,7 +506,10 @@ def make_handler(state: PreviewState):
             self._send(200, body, content_type, cache)
 
         def _serve_video(self) -> None:
-            path = state.output
+            project = self._project()
+            if project is None:
+                return
+            path = project.output
             try:
                 size = path.stat().st_size
                 handle = path.open("rb")
@@ -543,8 +602,11 @@ def make_handler(state: PreviewState):
             payload = self._guarded_payload()
             if payload is None:
                 return
+            project = self._project()
+            if project is None:
+                return
             try:
-                session = EditSession(state.project_path, author="human")
+                session = EditSession(project.project_path, author="human", probe_fn=state.probe_fn)
                 if route == "/api/undo":
                     result = session.undo()
                 else:
@@ -582,10 +644,13 @@ def make_handler(state: PreviewState):
                 return
             if what == "fillers":
                 args.pop("min_gap", None)
+            project = self._project()
+            if project is None:
+                return
             try:
-                session = EditSession(state.project_path, author="human")
+                session = EditSession(project.project_path, author="human", probe_fn=state.probe_fn)
                 tool = "cut_fillers" if what == "fillers" else "cut_silences"
-                result = ToolBox(state.project_path, session).call(tool, args)
+                result = ToolBox(project.project_path, session).call(tool, args)
             except (ProjectFileError, SessionError) as exc:
                 result = {"ok": False, "error": {"code": "CUT_FAILED", "message": str(exc)}}
             status = 200 if result.get("ok") else 409
@@ -595,11 +660,14 @@ def make_handler(state: PreviewState):
             payload = self._guarded_payload()
             if payload is None:
                 return
+            project = self._project()
+            if project is None:
+                return
             model = payload.get("model")
             if model is not None and not isinstance(model, str):
                 self.send_error(400, "model must be a string")
                 return
-            result = state.agent.start(payload.get("prompt"), model)
+            result = project.agent.start(payload.get("prompt"), model)
             status = 200 if result.get("ok") else 409
             self._send(status, _json_bytes(result), "application/json")
 
@@ -607,11 +675,14 @@ def make_handler(state: PreviewState):
             payload = self._guarded_payload()
             if payload is None:
                 return
+            project = self._project()
+            if project is None:
+                return
             decision = payload.get("decision")
             if not isinstance(decision, str):
                 self.send_error(400, "decision must be a string")
                 return
-            result = state.agent.decide(decision)
+            result = project.agent.decide(decision)
             status = 200 if result.get("ok") else 409
             self._send(status, _json_bytes(result), "application/json")
 
@@ -619,17 +690,20 @@ def make_handler(state: PreviewState):
             payload = self._guarded_payload()
             if payload is None:
                 return
+            project = self._project()
+            if project is None:
+                return
             try:
                 if resolve:
                     comment = set_resolved(
-                        state.project_path,
+                        project.project_path,
                         str(payload.get("id") or ""),
                         bool(payload.get("resolved", True)),
                         author="human",
                     )
                 else:
                     comment = add_comment(
-                        state.project_path,
+                        project.project_path,
                         payload.get("at"),
                         payload.get("text"),
                         author="human",
@@ -639,6 +713,101 @@ def make_handler(state: PreviewState):
                 self._send(409, _json_bytes(result), "application/json")
                 return
             self._send(200, _json_bytes({"ok": True, "comment": comment}), "application/json")
+
+        # -- the front door -------------------------------------------------
+
+        def _handle_project_new(self) -> None:
+            def action(payload: dict[str, Any]) -> dict[str, Any]:
+                return state.create(
+                    directory=payload.get("directory") or state.default_dir,
+                    name=str(payload.get("name") or ""),
+                    fps=payload.get("fps"),
+                    width=payload.get("width"),
+                    height=payload.get("height"),
+                )
+
+            self._workspace_action(action)
+
+        def _handle_project_open(self) -> None:
+            def action(payload: dict[str, Any]) -> dict[str, Any]:
+                path = payload.get("path")
+                if not isinstance(path, str) or not path.strip():
+                    raise WorkspaceError("NO_PATH", "opening a project needs a path")
+                return state.open_project(path)
+
+            self._workspace_action(action)
+
+        def _handle_project_close(self) -> None:
+            self._workspace_action(lambda _payload: state.close_project())
+
+        def _handle_import(self) -> None:
+            """Files dropped on the page: written into assets/, then logged in.
+
+            The browser cannot hand over a path, so the body *is* the files. They
+            land in ``assets/`` first and are then registered through the same
+            atomic import the CLI uses — media and clip in one undoable edit.
+            """
+            if self._cross_origin():
+                self.send_error(403, "cross-origin requests are not allowed")
+                return
+            project = self._project()
+            if project is None:
+                return
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = 0
+            try:
+                received = receive_uploads(
+                    self.rfile,
+                    content_length=length,
+                    content_type=self.headers.get("Content-Type", ""),
+                    dest_dir=project.base_dir / ASSETS_DIR,
+                )
+            except UploadError as exc:
+                body: dict[str, Any] = {
+                    "ok": False,
+                    "error": {"code": exc.code, "message": exc.message},
+                }
+                if exc.hint:
+                    body["error"]["hint"] = exc.hint
+                status = 413 if exc.code == "TOO_LARGE" else 400
+                self._send(status, _json_bytes(body), "application/json")
+                return
+
+            saved: list[Path] = received["saved"]
+            try:
+                result = state.import_files(saved)
+            except WorkspaceError as exc:
+                cleanup_uploads(saved)
+                self._send(409, _json_bytes(exc.payload()), "application/json")
+                return
+            # a file the harness refused does not belong in assets/
+            kept = {
+                (project.base_dir / item["path"]).resolve() for item in result["added"]
+            }
+            cleanup_uploads(path for path in saved if path.resolve() not in kept)
+            result["skipped"] = received["skipped"]
+            result["ok"] = True
+            self._send(200, _json_bytes(result), "application/json")
+
+        def _handle_index(self) -> None:
+            self._workspace_action(
+                lambda payload: state.start_index(force=bool(payload.get("force")))
+            )
+
+        def _handle_first_cut(self) -> None:
+            def action(payload: dict[str, Any]) -> dict[str, Any]:
+                gain = payload.get("gain_db", MUSIC_GAIN_DB)
+                try:
+                    gain_db = float(gain)
+                except (TypeError, ValueError):
+                    raise WorkspaceError(
+                        "BAD_ARGS", "gain_db has to be a number of decibels"
+                    ) from None
+                return {"ok": True, **state.first_cut(gain_db=gain_db)}
+
+            self._workspace_action(action)
 
         def do_POST(self) -> None:  # noqa: N802
             route = urllib.parse.urlparse(self.path).path
@@ -654,6 +823,18 @@ def make_handler(state: PreviewState):
                 self._handle_comment(resolve=False)
             elif route == "/api/comment/resolve":
                 self._handle_comment(resolve=True)
+            elif route == "/api/project/new":
+                self._handle_project_new()
+            elif route == "/api/project/open":
+                self._handle_project_open()
+            elif route == "/api/project/close":
+                self._handle_project_close()
+            elif route == "/api/import":
+                self._handle_import()
+            elif route == "/api/index":
+                self._handle_index()
+            elif route == "/api/first-cut":
+                self._handle_first_cut()
             else:
                 self.send_error(404)
 
@@ -673,8 +854,11 @@ def make_handler(state: PreviewState):
             elif route == "/preview.mp4":
                 self._serve_video()
             elif route == "/poster.jpg":
+                project = self._project()
+                if project is None:
+                    return
                 try:
-                    body = state.output.with_name("poster.jpg").read_bytes()
+                    body = project.output.with_name("poster.jpg").read_bytes()
                 except OSError:
                     self.send_error(404)
                 else:
@@ -684,8 +868,11 @@ def make_handler(state: PreviewState):
 
         def do_HEAD(self) -> None:  # noqa: N802
             if urllib.parse.urlparse(self.path).path == "/preview.mp4":
+                project = self._project()
+                if project is None:
+                    return
                 try:
-                    size = state.output.stat().st_size
+                    size = project.output.stat().st_size
                 except OSError:
                     self.send_error(404)
                     return
@@ -713,28 +900,44 @@ class _PreviewHTTPServer(ThreadingHTTPServer):
 
 
 def create_server(
-    project_path: Path, host: str = "127.0.0.1", port: int = DEFAULT_PORT
-) -> tuple[ThreadingHTTPServer, PreviewState]:
-    state = PreviewState(project_path)
-    server = _PreviewHTTPServer((host, port), make_handler(state))
-    return server, state
+    project_path: str | Path | None = None,
+    host: str = "127.0.0.1",
+    port: int = DEFAULT_PORT,
+    *,
+    probe_fn: Callable[[Path], MediaProbe] = default_probe,
+    library: Any = None,
+) -> tuple[ThreadingHTTPServer, Workspace]:
+    """Serve a workspace. With no project, the app starts on the start screen."""
+    workspace = Workspace(
+        project_path,
+        preview_factory=lambda path: PreviewState(path, probe_fn=probe_fn),
+        probe_fn=probe_fn,
+        library=library,
+    )
+    server = _PreviewHTTPServer((host, port), make_handler(workspace))
+    return server, workspace
 
 
 def serve(
-    project_path: Path,
+    project_path: str | Path | None = None,
     host: str = "127.0.0.1",
     port: int = DEFAULT_PORT,
     open_browser: bool = True,
-    open_path: str = "/",
+    open_path: str | None = None,
 ) -> None:
-    server, _state = create_server(project_path, host, port)
+    server, workspace = create_server(project_path, host, port)
     bound_host, bound_port = server.server_address[:2]
     url = f"http://{bound_host}:{bound_port}/"
     print(f"preview: {url}", flush=True)
-    print(f"project: {Path(project_path).resolve()}", flush=True)
+    if workspace.project_path is not None:
+        print(f"project: {workspace.project_path.resolve()}", flush=True)
+    else:
+        # the start screen only exists in the app, so that is where we point
+        print("project: none yet — the app opens on the start screen", flush=True)
+    print(f"app:     {url}app/", flush=True)
     print("watching for changes; Ctrl-C to stop", flush=True)
     if open_browser:
-        target = url + open_path.lstrip("/")
+        target = url + (open_path or ("/" if workspace.project_path is not None else "/app/")).lstrip("/")
         threading.Timer(0.4, lambda: webbrowser.open(target)).start()
     try:
         server.serve_forever()
@@ -744,7 +947,7 @@ def serve(
         server.server_close()
 
 
-__all__ = ["PreviewState", "create_server", "serve"]
+__all__ = ["PreviewState", "Workspace", "create_server", "serve"]
 
 
 PAGE = """<!doctype html>
