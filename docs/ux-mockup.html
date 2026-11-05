@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>rein — proposed interface</title>
+<style>
+  :root{
+    --bg: var(--card, #131316);
+    --fg: var(--foreground, #e9e9ec);
+    --dim: var(--muted-foreground, #8f8f99);
+    --acc: var(--accent, #6ea8fe);
+    --line: var(--border, #2b2b33);
+    --ok: #5dd39e;
+    --warn: #e8b062;
+    --bad: #e8735f;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:13px/1.45 ui-sans-serif,-apple-system,BlinkMacSystemFont,"Inter",sans-serif;color:var(--fg)}
+  .win{width:1000px;max-width:1000px;height:672px;border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column;background:var(--bg)}
+  header{display:flex;align-items:center;gap:14px;padding:0 14px;height:46px;border-bottom:1px solid var(--line);flex:0 0 auto}
+  .mark{width:11px;height:11px;border-radius:3px;background:var(--acc);flex:0 0 auto}
+  .brand{font-weight:640;letter-spacing:-.01em}
+  nav{display:flex;gap:2px;margin-left:8px}
+  nav button{appearance:none;border:0;background:transparent;color:var(--dim);font:inherit;font-size:12px;padding:6px 11px;border-radius:7px;cursor:pointer}
+  nav button:hover{color:var(--fg);background:rgba(127,127,140,.10)}
+  nav button.on{color:var(--fg);background:rgba(127,127,140,.16)}
+  .spacer{flex:1}
+  .chip{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--dim);border:1px solid var(--line);border-radius:999px;padding:3px 9px}
+  .dot{width:6px;height:6px;border-radius:99px;background:var(--ok)}
+  .btn{appearance:none;font:inherit;font-size:12px;border-radius:7px;padding:6px 11px;cursor:pointer;border:1px solid var(--line);background:transparent;color:var(--fg)}
+  .btn:hover{border-color:var(--dim)}
+  .btn.p{background:var(--acc);border-color:var(--acc);color:#08080a;font-weight:600}
+  .btn.ghost{color:var(--dim)}
+  main{flex:1;min-height:0;display:none}
+  main.on{display:flex}
+  .pad{padding:22px}
+  h1{font-size:19px;margin:0 0 4px;letter-spacing:-.02em}
+  h2{font-size:11px;letter-spacing:.09em;text-transform:uppercase;color:var(--dim);margin:0 0 10px;font-weight:600}
+  p.sub{color:var(--dim);margin:0 0 20px;font-size:12.5px}
+  .cols{display:grid;grid-template-columns:1.05fr 1fr;gap:22px;flex:1;min-height:0}
+  .card{border:1px solid var(--line);border-radius:10px;padding:16px}
+  .field{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px dashed var(--line)}
+  .field:last-of-type{border-bottom:0}
+  .field label{color:var(--dim);font-size:12px}
+  .field .val{font-variant-numeric:tabular-nums}
+  select,input[type=text],textarea{font:inherit;color:var(--fg);background:rgba(127,127,140,.08);border:1px solid var(--line);border-radius:7px;padding:6px 9px;outline:none;width:auto}
+  input[type=text]{min-width:150px}
+  .recent{list-style:none;margin:0;padding:0}
+  .recent li{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:8px;cursor:pointer;border:1px solid transparent}
+  .recent li:hover{border-color:var(--line);background:rgba(127,127,140,.07)}
+  .recent .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .recent .mt{font-size:11px;color:var(--dim);font-variant-numeric:tabular-nums}
+  .promise{margin-top:auto;font-size:12px;color:var(--dim);border-top:1px solid var(--line);padding-top:12px}
+  .promise b{color:var(--fg);font-weight:600}
+  .drop{border:1.5px dashed var(--line);border-radius:10px;padding:26px;text-align:center;color:var(--dim);cursor:pointer}
+  .drop:hover{border-color:var(--acc);color:var(--fg)}
+  .drop b{display:block;color:var(--fg);font-size:14px;margin-bottom:3px}
+  .files{list-style:none;margin:14px 0 0;padding:0;font-size:12px}
+  .files li{display:flex;align-items:center;gap:9px;padding:6px 0;border-bottom:1px dashed var(--line)}
+  .tag{font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);border:1px solid var(--line);border-radius:4px;padding:1px 5px}
+  .files .sz{margin-left:auto;color:var(--dim);font-variant-numeric:tabular-nums}
+  .steps{list-style:none;margin:0;padding:0;font-size:12.5px}
+  .steps li{display:flex;align-items:flex-start;gap:10px;padding:7px 0}
+  .ic{width:15px;flex:0 0 15px;text-align:center;color:var(--dim)}
+  .ic.done{color:var(--ok)}
+  .ic.run{color:var(--acc)}
+  .steps .st{margin-left:auto;color:var(--dim);font-size:11.5px;font-variant-numeric:tabular-nums}
+  .bar{height:3px;border-radius:99px;background:rgba(127,127,140,.20);overflow:hidden;margin-top:5px}
+  .bar i{display:block;height:100%;background:var(--acc)}
+  .foot{display:flex;align-items:center;gap:10px;margin-top:18px}
+  .foot .hint{color:var(--dim);font-size:11.5px}
+  /* editor */
+  .edit{flex-direction:column;min-height:0}
+  .stage{flex:1;min-height:0;display:flex;gap:0;border-bottom:1px solid var(--line)}
+  .canvas{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:16px;background:repeating-linear-gradient(45deg,rgba(127,127,140,.05) 0 10px,transparent 10px 20px)}
+  .frame{width:78%;aspect-ratio:16/9;border:1px solid var(--line);border-radius:6px;background:#0a0a0c;display:flex;align-items:center;justify-content:center;color:var(--dim);font-size:11px;position:relative}
+  .frame .tc{position:absolute;left:7px;bottom:6px;font-variant-numeric:tabular-nums;font-size:10.5px;background:rgba(0,0,0,.5);padding:2px 6px;border-radius:4px}
+  .bar2{display:flex;align-items:center;gap:9px}
+  .rail2{width:250px;flex:0 0 250px;border-left:1px solid var(--line);padding:14px;overflow:auto}
+  .rail2 h2{margin-bottom:8px}
+  .rail2 .row{display:flex;align-items:center;justify-content:space-between;padding:6px 0;font-size:12px;border-bottom:1px dashed var(--line)}
+  .rail2 .row span:first-child{color:var(--dim)}
+  .agentbar{flex:0 0 auto;display:flex;align-items:center;gap:9px;padding:11px 14px;border-bottom:1px solid var(--line);background:rgba(127,127,140,.04)}
+  .agentbar input{flex:1;min-width:0}
+  .tracks{flex:0 0 auto;padding:12px 14px 14px;overflow:hidden}
+  .ruler{display:flex;justify-content:space-between;font-size:10px;color:var(--dim);font-variant-numeric:tabular-nums;margin:0 0 6px 74px;position:relative}
+  .ruler i{position:absolute;top:11px;bottom:-88px;width:1px;background:var(--bad)}
+  .trk{display:flex;align-items:center;gap:9px;margin-bottom:7px}
+  .trk .lbl{width:65px;flex:0 0 65px;font-size:10.5px;color:var(--dim);letter-spacing:.04em}
+  .lane{flex:1;height:34px;border:1px solid var(--line);border-radius:6px;position:relative;background:rgba(127,127,140,.05);overflow:hidden}
+  .clip{position:absolute;top:2px;bottom:2px;border-radius:5px;background:rgba(127,127,140,.28);border:1px solid var(--line);display:flex;align-items:center;padding:0 7px;font-size:10.5px;color:var(--fg);overflow:hidden;white-space:nowrap}
+  .clip.g{background:rgba(110,168,254,.16);border-color:rgba(110,168,254,.5)}
+  .clip.a{background:rgba(93,211,158,.14);border-color:rgba(93,211,158,.35)}
+  .clip.prop{border:1.5px dashed var(--acc);background:rgba(110,168,254,.10)}
+  .clip.prop .act{margin-left:auto;display:flex;gap:4px}
+  .clip .act button{font-size:10px;padding:2px 6px;border-radius:4px;border:1px solid var(--line);background:rgba(0,0,0,.3);color:var(--fg);cursor:pointer}
+  .clip .act button.yes{border-color:var(--acc);color:var(--acc)}
+  .logt{flex:0 0 auto;border-top:1px solid var(--line);padding:9px 14px;font-size:11px;color:var(--dim);display:flex;gap:14px;align-items:center;overflow:hidden;white-space:nowrap}
+  .logt b{color:var(--fg);font-weight:500}
+  /* history */
+  .hist{flex-direction:column;padding:20px 22px;overflow:auto}
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  th{text-align:left;font-weight:600;color:var(--dim);font-size:10px;letter-spacing:.08em;text-transform:uppercase;padding:0 8px 8px;border-bottom:1px solid var(--line)}
+  td{padding:8px;border-bottom:1px dashed var(--line);vertical-align:top}
+  td.seq{color:var(--dim);font-variant-numeric:tabular-nums;width:42px}
+  td.who{width:64px}
+  .who b{font-weight:500}
+  .who.agent b{color:var(--acc)}
+  .who.human b{color:var(--warn)}
+  code{font:11.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--dim)}
+  tr.undone td{opacity:.45}
+  .pal{position:absolute;inset:0;background:rgba(6,6,8,.62);display:none;align-items:flex-start;justify-content:center;padding-top:74px;z-index:9}
+  .pal.on{display:flex}
+  .pal .box{width:520px;border:1px solid var(--line);border-radius:11px;background:var(--bg);overflow:hidden;box-shadow:0 22px 60px rgba(0,0,0,.55)}
+  .pal input[type=text]{width:100%;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;padding:13px 15px;font-size:13.5px}
+  .pal .list{max-height:330px;overflow:auto;padding:6px}
+  .pal .grp{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);padding:9px 10px 5px}
+  .pal .it{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:7px;cursor:pointer;font-size:12.5px}
+  .pal .it:hover{background:rgba(127,127,140,.12)}
+  .pal .it code{margin-left:auto;font-size:11px}
+  .rel{position:relative;display:flex;flex-direction:column;flex:1;min-height:0}
+</style>
+</head>
+<body>
+<div class="win" style="position:relative">
+  <header>
+    <span class="mark"></span><span class="brand">rein</span>
+    <nav>
+      <button class="on" data-v="start">Start</button>
+      <button data-v="import">Import</button>
+      <button data-v="edit">Edit</button>
+      <button data-v="hist">History</button>
+    </nav>
+    <span class="spacer"></span>
+    <button class="btn ghost" id="palbtn">⌘K commands</button>
+    <span class="chip"><i class="dot"></i> indexed · 41 shots</span>
+  </header>
+
+  <!-- START -->
+  <main class="on rel" id="v-start">
+    <div class="pad cols" style="display:grid">
+      <div style="display:flex;flex-direction:column">
+        <h1>New film</h1>
+        <p class="sub">Point rein at footage. It probes, transcribes and lays out a first cut you can argue with.</p>
+        <div class="card">
+          <div class="field"><label>Name</label><input type="text" value="cut-01"></div>
+          <div class="field"><label>Canvas</label><select><option>1920 × 1080 · 16:9</option><option>1080 × 1920 · 9:16</option><option>1080 × 1080 · 1:1</option></select></div>
+          <div class="field"><label>Frame rate</label><select><option>30 fps</option><option>24 fps</option><option>60 fps</option></select></div>
+          <div class="foot">
+            <button class="btn p" data-go="import">Choose footage…</button>
+            <span class="hint">video, audio, or a folder</span>
+          </div>
+        </div>
+      </div>
+      <div style="display:flex;flex-direction:column">
+        <h2>Recent</h2>
+        <ul class="recent">
+          <li><span class="nm">rein-demo</span><span class="mt">2 clips · 0:08 · indexed</span></li>
+          <li><span class="nm">trading-explainer</span><span class="mt">14 clips · 4:31 · indexed</span></li>
+          <li><span class="nm">interview-raw</span><span class="mt">1 clip · 22:10 · not indexed</span></li>
+        </ul>
+        <div class="foot" style="margin-top:12px">
+          <button class="btn">Open folder…</button>
+          <button class="btn ghost">Open example film</button>
+        </div>
+        <div class="promise">
+          <b>The promise:</b> drop footage → a first cut you can argue with, in under two minutes.
+          Everything after that is a validated edit with an inverse, so nothing is ever silently lost.
+        </div>
+      </div>
+    </div>
+    <div class="pal" id="pal1">
+      <div class="box">
+        <input type="text" placeholder="Search 29 commands · trim, duck, beat, lower third…">
+        <div class="list">
+          <div class="grp">Read the material</div>
+          <div class="it">Timeline &amp; digest<code>get_timeline / get_digest</code></div>
+          <div class="it">Search the transcript<code>search_transcript</code></div>
+          <div class="it">Shots · silences · beats<code>get_shots / get_beats</code></div>
+          <div class="it">Look at frames<code>view_frames</code></div>
+          <div class="grp">Edit</div>
+          <div class="it">Cut pauses from track<code>cut_silences</code></div>
+          <div class="it">Cut filler words<code>cut_fillers</code></div>
+          <div class="it">Trim · move · speed<code>trim_clip / set_speed</code></div>
+          <div class="it">Dissolve or wipe a join<code>set_transition</code></div>
+          <div class="it">Overlay: place, scale, fade<code>set_layout</code></div>
+          <div class="it">Duck music under speech<code>set_duck</code></div>
+          <div class="it">Add a title or lower third<code>add_graphic</code></div>
+          <div class="grp">Review</div>
+          <div class="it">Leave a note for the agent<code>add_comment</code></div>
+          <div class="it">Set a marker<code>set_marker</code></div>
+          <div class="it">Step back one edit<code>undo</code></div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- IMPORT -->
+  <main id="v-import">
+    <div class="pad cols" style="display:grid">
+      <div>
+        <h1>Add footage</h1>
+        <p class="sub">Files are copied into the project folder and addressed by id — the agent never sees a path it can invent.</p>
+        <div class="drop"><b>Drop video, audio or a folder</b>or click to choose · mp4, mov, wav, mp3, m4a</div>
+        <ul class="files">
+          <li>take-a.mp4 <span class="tag">video</span><span class="sz">04:12 · 1080p</span></li>
+          <li>take-b.mp4 <span class="tag">video</span><span class="sz">02:38 · 1080p</span></li>
+          <li>music.wav <span class="tag">audio</span><span class="sz">03:05</span></li>
+        </ul>
+      </div>
+      <div style="display:flex;flex-direction:column">
+        <h2>Index</h2>
+        <ul class="steps">
+          <li><span class="ic done">✓</span><span>Probe streams &amp; duration</span><span class="st">0.4s</span></li>
+          <li><span class="ic run">◐</span><span>Transcribe<div class="bar"><i style="width:62%"></i></div></span><span class="st">62%</span></li>
+          <li><span class="ic">·</span><span>Sentences &amp; silences</span><span class="st">—</span></li>
+          <li><span class="ic">·</span><span>Shot boundaries</span><span class="st">—</span></li>
+          <li><span class="ic">·</span><span>Beat grid</span><span class="st">—</span></li>
+          <li><span class="ic">·</span><span>Frames &amp; filmstrips</span><span class="st">—</span></li>
+        </ul>
+        <div class="foot">
+          <span class="hint">small.en · 460 MB, downloaded once. <u>Skip transcription</u> — cuts on silence and shots still work.</span>
+        </div>
+        <div class="foot" style="margin-top:14px">
+          <button class="btn p" data-go="edit">Build first cut →</button>
+          <span class="hint">lays every clip end to end on one track</span>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- EDIT -->
+  <main class="edit" id="v-edit">
+    <div class="agentbar">
+      <input type="text" placeholder="tighten the opener, drop a lower third on the intro, duck the music whenever she talks">
+      <button class="btn p">Ask</button>
+      <span class="hint" style="color:var(--dim);font-size:11.5px">1 proposal waiting</span>
+    </div>
+    <div class="stage">
+      <div class="canvas">
+        <div class="frame">proxy render · 360p<span class="tc">00:00:03:12</span></div>
+        <div class="bar2">
+          <button class="btn">◀ cut</button><button class="btn">▶</button><button class="btn">cut ▶</button>
+          <span class="hint" style="color:var(--dim);font-size:11.5px">space to play · ⌘Z to undo · 00:00:03:12 / 00:00:08:00</span>
+        </div>
+      </div>
+      <aside class="rail2">
+        <h2>Clip · a-1</h2>
+        <div class="row"><span>Source</span><span>00:00:00:00 → 00:00:03:00</span></div>
+        <div class="row"><span>Speed</span><span>1.00×</span></div>
+        <div class="row"><span>Fade in / out</span><span>0.0s / 0.5s</span></div>
+        <div class="row"><span>Transition in</span><span>dissolve 0.4s</span></div>
+        <div class="row"><span>Layout</span><span>full frame</span></div>
+        <h2 style="margin-top:16px">Agent run</h2>
+        <div class="row"><span>proposal 1</span><span style="color:var(--ok)">applied</span></div>
+        <div class="row"><span>proposal 2</span><span style="color:var(--acc)">waiting</span></div>
+        <div class="row"><span>proposal 3</span><span>queued</span></div>
+      </aside>
+    </div>
+    <div class="tracks">
+      <div class="ruler"><span>0s</span><span>2s</span><span>4s</span><span>6s</span><span>8s</span><i style="left:42%"></i></div>
+      <div class="trk"><span class="lbl">V1 bed</span>
+        <div class="lane">
+          <div class="clip" style="left:0;width:35%">a-1</div>
+          <div class="clip prop" style="left:35.5%;width:30%">a-1 (tightened)
+            <span class="act"><button class="yes">accept</button><button>reject</button></span></div>
+          <div class="clip" style="left:66%;width:33%">b-1</div>
+        </div>
+      </div>
+      <div class="trk"><span class="lbl">V2 overlay</span>
+        <div class="lane"><div class="clip g" style="left:12%;width:26%">lower third</div></div>
+      </div>
+      <div class="trk"><span class="lbl">A1 music</span>
+        <div class="lane"><div class="clip a" style="left:0;width:99%">music.wav · duck −12 dB under speech</div></div>
+      </div>
+    </div>
+    <div class="logt">
+      <b>seq 41</b> agent · trim_clip a-1 → 4.20s – 4.86s (cut 3 pauses) · <b>inverse ready</b>
+      <span>·</span><b>seq 40</b> you · set_duck music.wav −12 dB
+      <span>·</span><b class="log-undo">⌘Z</b>
+    </div>
+  </main>
+
+  <!-- HISTORY -->
+  <main class="hist" id="v-hist">
+    <h1 style="margin-bottom:2px">Op log</h1>
+    <p class="sub">Append-only. Every edit carries its inverse, its author, and a note a human can read. Undo is an edit too.</p>
+    <table>
+      <thead><tr><th>seq</th><th>who</th><th>edit</th><th>note</th><th>inverse</th></tr></thead>
+      <tbody>
+        <tr><td class="seq">41</td><td class="who agent"><b>agent</b></td><td><code>cut_silences a-1</code></td><td>cut 3 pauses, −0.8s</td><td><code>restore 3 spans</code></td></tr>
+        <tr><td class="seq">40</td><td class="who human"><b>you</b></td><td><code>set_duck music.wav −12</code></td><td>music under the voice</td><td><code>set_duck 0</code></td></tr>
+        <tr class="undone"><td class="seq">39</td><td class="who human"><b>you</b></td><td><code>undoes 38</code></td><td>—</td><td>—</td></tr>
+        <tr><td class="seq">38</td><td class="who human"><b>you</b></td><td><code>set_fade a-1 out 0.5</code></td><td>soften the cut</td><td><code>set_fade 0</code></td></tr>
+        <tr><td class="seq">37</td><td class="who agent"><b>agent</b></td><td><code>set_transition b-1 dissolve 0.4</code></td><td>centred on the join</td><td><code>set_transition 0</code></td></tr>
+        <tr><td class="seq">36</td><td class="who human"><b>you</b></td><td><code>add_graphic title …</code></td><td>lower third on the intro</td><td><code>remove_clip g-1</code></td></tr>
+      </tbody>
+    </table>
+  </main>
+
+  <div class="pal" id="pal">
+    <div class="box">
+      <input type="text" placeholder="Search 29 commands · trim, duck, beat, lower third…" id="palinput">
+      <div class="list">
+        <div class="grp">Read the material</div>
+        <div class="it">Timeline &amp; digest<code>get_timeline / get_digest</code></div>
+        <div class="it">Search the transcript<code>search_transcript</code></div>
+        <div class="it">Shots · silences · beats<code>get_shots / get_beats</code></div>
+        <div class="it">Look at frames<code>view_frames</code></div>
+        <div class="grp">Edit</div>
+        <div class="it">Cut pauses from track<code>cut_silences</code></div>
+        <div class="it">Cut filler words<code>cut_fillers</code></div>
+        <div class="it">Trim · move · speed<code>trim_clip / set_speed</code></div>
+        <div class="it">Dissolve or wipe a join<code>set_transition</code></div>
+        <div class="it">Overlay: place, scale, fade<code>set_layout</code></div>
+        <div class="it">Duck music under speech<code>set_duck</code></div>
+        <div class="it">Add a title or lower third<code>add_graphic</code></div>
+        <div class="grp">Review</div>
+        <div class="it">Leave a note for the agent<code>add_comment</code></div>
+        <div class="it">Set a marker<code>set_marker</code></div>
+        <div class="it">Step back one edit<code>undo</code></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const views = [...document.querySelectorAll("main")];
+  const tabs = [...document.querySelectorAll("nav button")];
+  function show(v){
+    views.forEach(m => m.classList.toggle("on", m.id === "v-" + v));
+    tabs.forEach(b => b.classList.toggle("on", b.dataset.v === v));
+    document.getElementById("pal").classList.remove("on");
+  }
+  tabs.forEach(b => b.addEventListener("click", () => show(b.dataset.v)));
+  document.querySelectorAll("[data-go]").forEach(b => b.addEventListener("click", () => show(b.dataset.go)));
+  const pal = document.getElementById("pal");
+  document.getElementById("palbtn").addEventListener("click", e => {
+    e.stopPropagation();
+    pal.classList.toggle("on");
+    if (pal.classList.contains("on")) document.getElementById("palinput").focus();
+  });
+  pal.addEventListener("click", e => { if (e.target === pal) pal.classList.remove("on"); });
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape") pal.classList.remove("on");
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); pal.classList.toggle("on"); }
+  });
+  document.querySelectorAll(".clip.prop .act button").forEach(b => b.addEventListener("click", e => {
+    e.stopPropagation();
+    const clip = b.closest(".clip");
+    clip.classList.remove("prop");
+    clip.querySelector(".act").remove();
+    clip.textContent = "a-1";
+    clip.parentElement.querySelectorAll(".clip").forEach(c => {
+      if (c.textContent.startsWith("a-1") && c !== clip) c.remove();
+    });
+  }));
+</script>
+</body>
+</html>

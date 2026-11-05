@@ -1,0 +1,173 @@
+# Changelog
+
+Notable changes to rein, newest first. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
+`MAJOR.MINOR.PATCH` while it is pre-1.0: a minor bump is a feature, a patch is a
+fix.
+
+## [Unreleased]
+
+### Added
+
+- **The app has a front door.** `rein preview` with no project now serves the
+  start screen: make a project (name, folder, canvas, frame rate), open one of
+  the projects you had open last, or type a folder path. From there the import
+  step takes dropped files, uploads them with progress, reports what landed and
+  what was skipped, offers one-click indexing with the progress lines the job
+  prints, and hands you the editor. Nothing about it needs the command line.
+- Routes for the front door: `/api/project/new`, `/api/project/open`,
+  `/api/project/close`, `/api/import` (multipart, streamed to disk),
+  `/api/index` (a background job the state poll carries), and `/api/first-cut`.
+- A workspace the server serves: an optional open project, the recent projects
+  (kept in `~/.rein/recent.json` — that is what the app means by "Recent"), and
+  one background job with a bounded tail of progress lines.
+- `upload.py`: multipart/form-data streamed straight into `assets/`, so a video
+  is never held in memory. Files that are not media by name are read and
+  discarded; the rest go through the same atomic import the CLI uses.
+- **The front door.** There was no way to create a project or bring a file into
+  one: the schema could describe media, but nothing could put media in it. Now
+  `rein new` creates a project from footage, `rein add` imports into an existing
+  one, and `rein first-cut` lays everything imported end to end on the bed with
+  audio underneath. Files are copied into the project's `assets/` folder unless
+  `--reference` asks otherwise, so a project is a folder you can move.
+- `rein doctor`: what this machine has (python, ffmpeg, ffprobe, node, chrome,
+  the whisper model, the agent key) and what each missing piece is needed for.
+- Four ops: `add_media`, `remove_media`, `add_track`, `remove_track`.
+- A `batch` op, and `EditSession.apply_many`, so a plan that is only valid once
+  all of it lands — importing the first file into an empty project, laying a
+  first cut — is one validated edit, one log record, and one undo.
+- `docs/ux-mockup.html`: a clickable sketch of the interface rethink (start
+  screen, import with progress, edits proposed on the timeline, op-log view,
+  a command palette built from the tool schemas).
+- `docs/design.md`: the design document that used to be the README.
+
+### Changed
+
+- `rein preview` takes an optional project. With none, it serves the start
+  screen; the shell also prints the app URL either way.
+- `add_files` imports one file at a time, so a dropped file that is not media —
+  or is unreadable — costs only itself: the rest of the drop still lands.
+- The edit and cut routes honour the injected probe, like every other path.
+- `NO_VIDEO_CLIPS` is a warning, not an error. A project with media imported and
+  nothing placed yet is a normal working state, and undo has to be able to walk
+  back to an empty timeline; the renderer is what refuses an empty picture, and
+  it already did. The preview now reports an empty project as `idle` instead of
+  `rendering` forever.
+- Imports are planned against a scratch copy before anything is written, so a
+  file that would be refused costs nothing: no stray copy in `assets/`, no
+  half-applied edit.
+- Media ids and clip ids are separate namespaces, and the lanes a first cut
+  rewrites give their clip ids back, so `take-a` stays `take-a` instead of
+  drifting to `take-a-2` and `take-a-3`.
+- The README is a front door now; the design notes live in `docs/design.md`.
+- The distribution is named `rein-video` (`rein` is taken on PyPI by an
+  unrelated project). The command is still `rein`.
+
+## [0.12.2] — 2026-10-29
+
+### Fixed
+
+- Harden the macOS shell after review.
+
+## [0.12.1] — 2026-10-29
+
+### Fixed
+
+- The launch crash, and opening projects from the app.
+
+## [0.12] — 2026-10-29
+
+### Added
+
+- Editor out of the browser tab: a React app served same-origin at `/app/`, a
+  live Remotion Player for graphic clips in the inspector, and a Tauri macOS
+  shell that owns the preview server's lifecycle and remembers the project.
+
+## [0.11] — 2026-10-28
+
+### Added
+
+- Graphics as model state: titles and lower thirds are Remotion compositions with
+  editable props, rendered once per content hash into a transparent WebM and
+  composited above every layer. `add_graphic`, `set_graphic`, `rein graphic`.
+
+## [0.10] — 2026-10-28
+
+### Added
+
+- Stacked layers: the first video track is the full-frame bed and every later one
+  is an overlay with `x`/`y`/`scale`/`opacity`, composited in FFmpeg, with its own
+  audio in the mix. `set_layout`, `rein place`.
+
+## [0.9] — 2026-10-28
+
+### Added
+
+- Cross-dissolves and wipes centred on a join, rendered from handle frames so the
+  timeline keeps its length, with handle validation. `set_transition`,
+  `rein transition`.
+
+## [0.8] — 2026-10-28
+
+### Added
+
+- Filler words: `cut_fillers` removes the hesitations the transcript already
+  knows about, as one undoable edit per track, with an honest word-level report.
+
+### Changed
+
+- Undo steps back through history instead of toggling, and the preview's History
+  shows reverted edits.
+
+## [0.7] — 2026-10-28
+
+### Added
+
+- Dead-air tightening: `cut_silences` and `rein tighten` turn indexed silences
+  into kept/dropped source spans, as one undoable `replace_clips` per track.
+
+## [0.6] — 2026-10-28
+
+### Added
+
+- Clip fades that dip to black inside a cut, and music ducking driven by the
+  indexed transcript (`duck_db`, `duck_pad`).
+
+## [0.5] — 2026-10-28
+
+### Added
+
+- Transcript captions, per-clip speed, a beat grid with `beat:` cut anchors,
+  review notes the agent can read, and agent runs started from the preview page
+  with per-edit approval.
+
+## [0.4] — 2026-10-28
+
+### Added
+
+- The preview becomes a shared editing surface: drag clips, trim edges and edit
+  fields in the page, with every human edit validated, attributed, logged and
+  undoable exactly like the agent's.
+
+## [0.3] — 2026-10-28
+
+### Added
+
+- The editing loop: an agent over the timeline, word- and shot-accurate anchors
+  from the media index, an append-only op log with inverses, a live localhost
+  preview, and an MCP server so any MCP client can drive it.
+
+## [0.2] — 2026-10-28
+
+### Added
+
+- The media index: transcript, sentences, silences, shots, chapters, beats and a
+  frame cache in SQLite, plus the agent's query tools over it. Index spec in
+  `docs/index.md`.
+
+## [0.1] — 2026-10-28
+
+### Added
+
+- Deterministic timeline core at integer frames, the project schema, the
+  resolver, the validator with stable issue codes, and the FFmpeg renderer.

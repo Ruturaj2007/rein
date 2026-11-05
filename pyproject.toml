@@ -1,9 +1,39 @@
 [project]
-name = "rein"
+# The distribution is `rein-video`: the name `rein` on PyPI belongs to an
+# unrelated project. The command, the package and the project files are `rein`.
+name = "rein-video"
 version = "0.12.2"
 description = "A harness for LLM video editing: deterministic timeline, media index, validated edits with undo, agent loop, preview, and MCP."
 readme = "README.md"
 requires-python = ">=3.11"
+keywords = [
+  "video-editing",
+  "video",
+  "ffmpeg",
+  "timeline",
+  "llm",
+  "agent",
+  "mcp",
+  "transcript",
+  "automation",
+]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Intended Audience :: End Users/Desktop",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Multimedia :: Video",
+  "Topic :: Multimedia :: Video :: Editing",
+  "Topic :: Multimedia :: Video :: Non-Linear Editor",
+  "Typing :: Typed",
+]
 dependencies = [
   "pydantic>=2.9",
   "faster-whisper>=1.1",
@@ -16,6 +46,13 @@ dev = ["pytest>=8"]
 
 [project.scripts]
 rein = "rein.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/Ruturaj2007/rein"
+Repository = "https://github.com/Ruturaj2007/rein"
+Issues = "https://github.com/Ruturaj2007/rein/issues"
+Changelog = "https://github.com/Ruturaj2007/rein/blob/main/CHANGELOG.md"
+Design = "https://github.com/Ruturaj2007/rein/blob/main/docs/design.md"
 
 [build-system]
 requires = ["setuptools>=69"]

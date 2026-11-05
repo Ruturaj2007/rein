@@ -1,0 +1,65 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: ${{ matrix.os }} · py${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, python: "3.11"}
+          - {os: ubuntu-latest, python: "3.12"}
+          - {os: ubuntu-latest, python: "3.13"}
+          - {os: macos-latest, python: "3.13"}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: ffmpeg
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            brew install ffmpeg
+          else
+            sudo apt-get update && sudo apt-get install -y ffmpeg
+          fi
+
+      - name: install
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/pip install -e ".[dev]"
+
+      - name: tests
+        run: .venv/bin/pytest -q
+
+      # The front door, end to end on real media: create a project from a file,
+      # validate it, render it. Unit tests fake the probe; this does not.
+      - name: smoke — a project from footage, rendered
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.11'
+        run: |
+          set -euo pipefail
+          ffmpeg -hide_banner -loglevel error -y \
+            -f lavfi -i "testsrc2=size=640x360:rate=30:duration=2" \
+            -f lavfi -i "sine=frequency=440:duration=2" \
+            -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest /tmp/take.mp4
+          .venv/bin/rein doctor
+          .venv/bin/rein new /tmp/film --media /tmp/take.mp4 --size 640x360
+          .venv/bin/rein add /tmp/film/project.json /tmp/take.mp4
+          .venv/bin/rein undo /tmp/film/project.json
+          .venv/bin/rein validate /tmp/film/project.json
+          .venv/bin/rein render /tmp/film/project.json -o /tmp/film/out.mp4
+          test -s /tmp/film/out.mp4
+
+      - name: smoke — the bundled demo
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.11'
+        run: .venv/bin/rein demo --dir /tmp/rein-demo
