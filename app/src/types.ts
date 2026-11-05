@@ -111,16 +111,67 @@ export type CompositionSpec = {
   >;
 };
 
+export type ProjectInfo = {
+  path: string;
+  name?: string;
+  fps?: number;
+  width?: number;
+  height?: number;
+  duration?: number;
+};
+
+export type RecentProject = {
+  path: string;
+  name: string;
+  opened: string | null;
+  exists: boolean;
+  fps?: number;
+  clips?: number;
+};
+
+export type JobState = {
+  name: string | null;
+  running: boolean;
+  done: boolean;
+  error: string | null;
+  lines: string[];
+  started: string | null;
+  finished: string | null;
+  result: Record<string, unknown> | null;
+};
+
+export type Workspace = {
+  open: boolean;
+  recents: RecentProject[];
+  default_dir: string;
+  job: JobState;
+  error: {code: string; message: string; hint?: string} | null;
+};
+
+export type ApiError = {code: string; message: string; hint?: string};
+
+export type ImportedFile = {
+  id: string;
+  kind: string;
+  path: string;
+  seq: number;
+  steps: string[];
+  clip_id: string | null;
+  track: string | null;
+};
+
+export type ImportResult = {
+  ok: boolean;
+  added: ImportedFile[];
+  refused: {file: string; error: ApiError}[];
+  skipped: string[];
+  error?: ApiError;
+};
+
 export type State = {
   ok: boolean;
-  project: {
-    path: string;
-    name?: string;
-    fps?: number;
-    width?: number;
-    height?: number;
-    duration?: number;
-  };
+  project: ProjectInfo;
+  workspace: Workspace;
   timeline: Timeline | null;
   compositions: CompositionSpec[];
   beats: Record<string, {bpm: number; strength: number; times: number[]}>;
@@ -138,6 +189,15 @@ export type State = {
   comments: Comment[];
   agent: AgentState;
 };
+
+/** The server with nothing open: the app shows the start screen. */
+export type EmptyState = {
+  ok: false;
+  project: null;
+  workspace: Workspace;
+};
+
+export type AppState = State | EmptyState;
 
 export type EditResult = {
   ok: boolean;

@@ -15,11 +15,13 @@ export default function TopBar({
   connected,
   busy,
   onUndo,
+  onProjects,
 }: {
   state: State;
   connected: boolean;
   busy: boolean;
   onUndo: () => void;
+  onProjects?: () => void;
 }) {
   const timeline = state.timeline;
   const status = connected ? state.preview.status : "offline";
@@ -51,6 +53,11 @@ export default function TopBar({
         >
           Undo
         </button>
+        {onProjects ? (
+          <button className="btn" onClick={onProjects} disabled={busy} title="Back to the start screen">
+            Projects
+          </button>
+        ) : null}
         <a className="link" href="/">
           Classic
         </a>

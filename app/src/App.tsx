@@ -1,24 +1,30 @@
 import {useCallback, useEffect, useRef, useState} from "react";
-import {cut, edit, fetchState, undo} from "./api";
-import type {Selection, State} from "./types";
+import {closeProject, cut, edit, fetchState, undo} from "./api";
+import type {AppState, Selection, State, Timeline} from "./types";
 import TopBar from "./components/TopBar";
 import Stage from "./components/Stage";
-import Timeline from "./components/Timeline";
+import TimelineView from "./components/Timeline";
 import Inspector from "./components/Inspector";
 import Activity from "./components/Activity";
+import Start from "./components/Start";
+import ImportPanel from "./components/ImportPanel";
 
 type Toast = {message: string; tone: "error" | "info"};
+/** Which surface the app is on once a project is open. */
+type View = "import" | "edit";
 
 export default function App() {
-  const [state, setState] = useState<State | null>(null);
+  const [state, setState] = useState<AppState | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [selection, setSelection] = useState<Selection>(null);
   const [playhead, setPlayhead] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
+  const [view, setView] = useState<View | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const toastTimer = useRef<number | undefined>(undefined);
+  const lastPath = useRef<string | null>(null);
 
   const flash = useCallback((message: string, tone: Toast["tone"] = "error") => {
     setToast({message, tone});
@@ -45,19 +51,35 @@ export default function App() {
     };
   }, [refresh]);
 
+  const timeline: Timeline | null = state && state.project ? state.timeline : null;
+  const projectPath = state && state.project ? state.project.path : null;
+  // A create or an open has already chosen its surface; the path change that
+  // follows is ours, so it must not overrule the choice.
+  const keepView = useRef(false);
+
+  // A different project is a different cut: drop the selection and the playhead.
   useEffect(() => {
-    const duration = state?.timeline?.duration ?? 0;
+    if (projectPath === lastPath.current) return;
+    lastPath.current = projectPath;
+    if (!keepView.current) setView(null);
+    keepView.current = false;
+    setSelection(null);
+    setPlayhead(0);
+  }, [projectPath]);
+
+  useEffect(() => {
+    const duration = timeline?.duration ?? 0;
     if (playhead > duration) setPlayhead(duration);
-  }, [state, playhead]);
+  }, [timeline, playhead]);
 
   // A selection survives polling only while its clip exists.
   useEffect(() => {
-    if (!state || !selection) return;
-    const track = state.timeline?.tracks.find((item) => item.id === selection.track);
+    if (!timeline || !selection) return;
+    const track = timeline.tracks.find((item) => item.id === selection.track);
     if (!track || !track.clips.some((clip) => clip.id === selection.clipId)) {
       setSelection(null);
     }
-  }, [state, selection]);
+  }, [timeline, selection]);
 
   const apply = useCallback(
     async (op: string, args: Record<string, unknown>): Promise<boolean> => {
@@ -97,7 +119,6 @@ export default function App() {
 
   const runCut = useCallback(
     async (what: "silences" | "fillers") => {
-      const timeline = state?.timeline;
       if (!timeline) return;
       const selected = selection
         ? timeline.tracks
@@ -132,12 +153,24 @@ export default function App() {
         setBusy(false);
       }
     },
-    [flash, refresh, selection, state],
+    [flash, refresh, selection, timeline],
   );
+
+  const close = useCallback(async () => {
+    setBusy(true);
+    try {
+      await closeProject();
+      await refresh();
+    } catch (error) {
+      flash(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusy(false);
+    }
+  }, [flash, refresh]);
 
   const seek = useCallback(
     (seconds: number) => {
-      const duration = state?.timeline?.duration ?? 0;
+      const duration = timeline?.duration ?? 0;
       const clamped = Math.max(0, Math.min(duration, seconds));
       setPlayhead(clamped);
       const video = videoRef.current;
@@ -149,7 +182,7 @@ export default function App() {
         }
       }
     },
-    [state],
+    [timeline],
   );
 
   const togglePlay = useCallback(() => {
@@ -163,6 +196,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (!timeline) return;
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (
@@ -178,7 +212,7 @@ export default function App() {
       }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") {
         event.preventDefault();
-        if (!busy && state?.can_undo) void runUndo();
+        if (!busy && state?.project && state.can_undo) void runUndo();
         return;
       }
       if (event.key === "Escape") {
@@ -195,7 +229,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [apply, busy, runUndo, selection, state?.can_undo, togglePlay]);
+  }, [apply, busy, runUndo, selection, state, timeline, togglePlay]);
 
   if (!state) {
     return (
@@ -208,33 +242,65 @@ export default function App() {
           <>
             <p className="error">{connectionError}</p>
             <p className="message">
-              Start the preview server with <code>rein preview project.json</code>, then reload.
+              Start the editor with <code>rein preview</code>, then reload.
             </p>
             <button className="btn" onClick={() => void refresh()}>
               Retry
             </button>
           </>
         ) : (
-          <span className="message">Connecting to the editing surface…</span>
+          <span className="message">Connecting to the editing surface...</span>
         )}
       </div>
     );
   }
 
-  const timeline = state.timeline;
+  if (!state.project) {
+    return (
+      <Start
+        workspace={state.workspace}
+        busy={busy}
+        setBusy={setBusy}
+        onFlash={flash}
+        onOpened={(created) => {
+          // a project that was just made wants footage before it wants a timeline
+          keepView.current = true;
+          setView(created ? "import" : null);
+          void refresh();
+        }}
+      />
+    );
+  }
+
+  const open: State = state;
+  const hasClips = Boolean(timeline?.tracks.some((track) => track.clips.length > 0));
+  const surface: View = view ?? (hasClips ? "edit" : "import");
+
+  if (surface === "import") {
+    return (
+      <ImportPanel
+        state={open}
+        busy={busy}
+        setBusy={setBusy}
+        onFlash={flash}
+        onOpenEditor={() => setView("edit")}
+      />
+    );
+  }
 
   return (
     <div className="app">
       <TopBar
-        state={state}
+        state={open}
         connected={!connectionError}
         busy={busy}
         onUndo={() => void runUndo()}
+        onProjects={() => void close()}
       />
       <main className="workspace">
         <div className="left">
           <Stage
-            state={state}
+            state={open}
             videoRef={videoRef}
             playing={playing}
             playhead={playhead}
@@ -244,8 +310,8 @@ export default function App() {
             onTogglePlay={togglePlay}
           />
           {timeline ? (
-            <Timeline
-              state={state}
+            <TimelineView
+              state={open}
               selection={selection}
               playhead={playhead}
               busy={busy}
@@ -258,7 +324,7 @@ export default function App() {
         </div>
         <aside className="rail">
           <Inspector
-            state={state}
+            state={open}
             selection={selection}
             busy={busy}
             onSelect={setSelection}
@@ -267,7 +333,7 @@ export default function App() {
             onFlash={flash}
           />
           <Activity
-            state={state}
+            state={open}
             playhead={playhead}
             onRefresh={refresh}
             onFlash={flash}
