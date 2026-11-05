@@ -9,6 +9,12 @@ proposes named, validated operations, every one carries its exact inverse and an
 author, and undo is an edit like any other. A human and an agent drive the same
 ops through the same validation, so nothing is ever silently lost.
 
+![The start screen: a new project, the projects you had open last, and a folder to open](docs/start-screen.png)
+
+![The editor: a 360p proxy, the timeline with a clip selected, and the inspector](docs/editor.png)
+
+Both are screenshots of the running app, not renders.
+
 ```sh
 pip install rein-video          # the command is still `rein`
 
