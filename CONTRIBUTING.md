@@ -33,6 +33,12 @@ they say so when they skip:
 REIN_INDEX_EVAL=1 .venv/bin/pytest tests/test_index.py -q   # the quality gate
 ```
 
+The React app previews titles with the components the Remotion sidecar renders
+(`app/src/components/GraphicPreview.tsx` imports `graphics/src/Title.tsx`), so
+`npm run build` in `app/` needs the sidecar's dependencies installed as well —
+`cd graphics && npm ci` — or `tsc` fails on `remotion` and `react` before it ever
+looks at your change.
+
 ```sh
 .venv/bin/rein demo --dir /tmp/rein-demo   # synthetic footage, a project, a render
 ```

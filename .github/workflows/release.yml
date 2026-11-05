@@ -73,11 +73,18 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: app/package-lock.json
+          cache-dependency-path: |
+            app/package-lock.json
+            graphics/package-lock.json
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: app/src-tauri
+      # the app previews titles with the sidecar's own components, so their
+      # dependencies have to be there before the frontend is type-checked
+      - name: the sidecar's components the app previews
+        working-directory: graphics
+        run: npm ci
       - name: the frontend the shell points at
         working-directory: app
         run: npm ci && npm run build
