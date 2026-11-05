@@ -64,6 +64,41 @@ jobs:
           name: dist
           path: dist/
 
+  macos-app:
+    needs: test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
+      - name: the frontend the shell points at
+        working-directory: app
+        run: npm ci && npm run build
+      - name: the app bundle, unsigned
+        working-directory: app
+        run: npx tauri build --bundles app
+      - name: name it after the tag and the architecture
+        working-directory: app
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          arch="$(uname -m)"
+          ditto -c -k --sequesterRsrc --keepParent \
+            src-tauri/target/release/bundle/macos/Rein.app \
+            "Rein_${version}_${arch}.app.zip"
+          ls -la "Rein_${version}_${arch}.app.zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-app
+          path: app/Rein_*.app.zip
+          if-no-files-found: error
+
   publish:
     needs: build
     # Off until PyPI is set up to trust this workflow; see the note at the top.
@@ -92,6 +127,10 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: dist
+          path: dist/
+      - uses: actions/download-artifact@v8
+        with:
+          name: macos-app
           path: dist/
       - name: the body is this version's changelog section
         run: |

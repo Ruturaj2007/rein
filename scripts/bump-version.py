@@ -6,7 +6,9 @@
 Four files carry the version and they have to agree: the distribution's metadata
 (`pyproject.toml`), the fallback in `src/rein/__init__.py` that is only used when
 rein runs from a checkout without being installed, the packaged app
-(`app/package.json`) and the Tauri bundle (`app/src-tauri/tauri.conf.json`).
+(`app/package.json`), the Tauri bundle (`app/src-tauri/tauri.conf.json`) and the
+crate that builds it (`app/src-tauri/Cargo.toml` — miss that one and the .app is
+stamped with an old version while its DMG is named after the new tag).
 """
 
 from __future__ import annotations
@@ -45,6 +47,9 @@ def main(argv: list[str]) -> int:
             r'^  "version": "[^"]+"',
             f'  "version": "{version}"',
         ),
+        # the crate that makes the .app: without this the bundle is stamped with
+        # whatever Cargo.toml last said while its DMG is named after the new tag
+        (ROOT / "app/src-tauri/Cargo.toml", r'^version = "[^"]+"', f'version = "{version}"'),
     ]
 
     missing = []

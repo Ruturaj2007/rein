@@ -61,7 +61,14 @@ introduction, and duck the music whenever she talks"
 
 ```sh
 pip install rein-video
+rein preview                    # the editor: start screen, import, timeline
 ```
+
+On macOS there is also an app: `Rein_<version>_<arch>.app.zip` (or the `.dmg`)
+on the [releases page](https://github.com/Ruturaj2007/rein/releases). It is a
+window around the same local server, so `pip install rein-video` first; it is
+unsigned, so the first launch is right-click → Open. `REIN_BIN`, a project's own
+`.venv`, or `PATH` decides which `rein` it runs.
 
 or from source:
 

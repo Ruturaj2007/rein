@@ -1,6 +1,6 @@
 [package]
 name = "rein-app"
-version = "0.12.2"
+version = "0.13.1"
 description = "The rein editing surface, wrapped for macOS"
 edition = "2021"
 rust-version = "1.77.2"

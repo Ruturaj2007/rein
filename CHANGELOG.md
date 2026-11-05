@@ -5,6 +5,20 @@ Notable changes to rein, newest first. The format follows
 `MAJOR.MINOR.PATCH` while it is pre-1.0: a minor bump is a feature, a patch is a
 fix.
 
+## [Unreleased]
+
+### Added
+
+- The release workflow builds the macOS app: a `macos-app` job installs Node and
+  Rust, builds the frontend the shell points at, bundles `Rein.app` unsigned, and
+  attaches it to the release beside the wheel and the sdist.
+
+### Fixed
+
+- `scripts/bump-version.py` now writes `app/src-tauri/Cargo.toml`. It was the
+  fifth place the version lives, and missing it stamped the built `.app` with
+  0.12.2 while its DMG was named after the new tag.
+
 ## [0.13.1] — 2026-11-06
 
 The release that made the graphics lane work from the command line, and made a
@@ -36,6 +50,9 @@ wheel install say what it does not have.
 
 - The source distribution carries the files the README links to: `CHANGELOG.md`,
   `CONTRIBUTING.md`, `SECURITY.md` and `docs/`.
+- `Rein_0.13.1_aarch64.app.zip` and `.dmg` on the release: the macOS shell, built
+  after the tag with `npm run tauri build` (see Unreleased — its `Cargo.toml` had
+  to be corrected first). Unsigned; it wraps the same local server.
 
 ## [0.13.0] — 2026-11-06
 
