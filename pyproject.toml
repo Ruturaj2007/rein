@@ -63,7 +63,7 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-rein = ["app_dist/*", "app_dist/assets/*"]
+rein = ["app_dist/*", "app_dist/assets/*", "agent_manual.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

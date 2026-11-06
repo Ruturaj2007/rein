@@ -2,8 +2,9 @@
 
 > This is the design document, and it used to be the README. For install, the
 > quickstart and the command list, read [`../README.md`](../README.md); for the
-> interface direction, [`ux-mockup.html`](ux-mockup.html). Everything below is how
-> it works and why.
+> project file and the op grammar as a contract anyone can implement, read
+> [`protocol.md`](protocol.md); for the interface direction,
+> [`ux-mockup.html`](ux-mockup.html). Everything below is how it works and why.
 
 A harness for LLM video editing. The LLM decides *what* to edit; rein owns *how* — deterministic timing, validated timelines, frame-accurate rendering, and an auditable edit history.
 
@@ -83,6 +84,8 @@ Design notes: [docs/harness.md](harness.md) covers the edit path, op log, agent 
 ```
 rein validate <project.json>
 rein inspect  <project.json>
+rein look     <project.json> [AT] [--file RENDER] [--source RENDER] [--columns N] [--rows N] [--json]
+rein manual   [--json]
 rein index    <project.json> [--force]
 rein digest   <project.json>
 rein agent    <project.json> <instruction...> [--auto] [--model M] [--max-steps N] [--render]
@@ -407,6 +410,42 @@ $ rein agent edit/project.json "cut the pricing answer to its two best sentences
 
 `rein undo` steps back: it applies the inverse of the newest edit that is still live and appends that as a new record naming the sequence it rolled back, so two undos in a row go two edits into the past instead of replaying the first one. Undo is itself an edit, so history stays linear and attributable. A note carries over as `undid <note>`, so the log reads as sentences rather than argument dumps. `rein log` shows recent edits. Review notes are not ops: `.rein/comments.json` is a separate, human-curated file, so resolving a note never appears in undo history.
 
+## Looking at it
+
+Validation is about the document. `rein look` is about the file.
+
+```
+rein look film/project.json                 # a contact sheet of the cut
+rein look film/project.json 12.5s           # one moment, full width
+rein look film/project.json --file out.mp4  # check the render against the project
+rein look out.mp4                           # check a take before it is cut
+rein look film/project.json --source out.mp4  # the sheet from the composited render
+```
+
+The sheet samples evenly spaced moments across the timeline and draws each one
+from the base track's own media, captioning it with its timecode and clip id. It
+does not composite: overlays and graphics exist only in the render, so the sheet
+counts them per moment instead of pretending to show them, and `--source` points
+the same sheet at a render when the composited picture is what you want to see.
+
+The render check reads the file rather than the timeline, and is the only thing
+in rein that does. One decode pass at 64x36 grey yields every frame's mean luma
+and how much it changed from the one before, which is enough to report black
+spans, white flashes, frozen stretches and a mostly-black film; `ffprobe` gives
+the stream facts, and one `loudnorm` pass gives integrated loudness, true peak
+and range. Against a project it also checks the three things that silently drift:
+duration (a whole frame off is an error), frame rate, and a soundtrack that the
+project has and the file does not.
+
+Findings are `Issue`s with the same shape and the same stable codes the validator
+uses, so `look` prints like `validate` and exits 1 when an error was found.
+
+The reason this exists is that every QC bug this project has had was invisible to
+the unit tests: the graphics lane failing *after* a successful encode, a render
+written to the wrong directory, a stale `app_dist`. Those are artifact facts.
+`look --file` is where they get caught, and it is the first thing to run before
+telling anyone a render is done.
+
 ## Preview
 
 `rein preview` serves a dashboard on `127.0.0.1:8765` (override with `--host/--port`). It shows the resolved timeline, markers, validation issues, recent edits, and a 360p proxy video. When `project.json` changes — from the agent, the CLI, or the page itself — the server re-renders in the background and the page swaps in the new cut.
@@ -573,5 +612,6 @@ the preview reports an empty project as `idle` rather than `rendering` forever.
 - [x] v0.11 — graphics: Remotion compositions as editable model state, transparent WebM cache, `add_graphic` / `set_graphic` / `rein graphic`, prop-aware inspector
 - [x] v0.12 — app shell: React editor served same-origin at `/app/`, live Remotion Player in the inspector, Tauri macOS window with managed preview server
 - [x] v0.13 — the front door: `rein new` / `rein add` / `rein first-cut`, `rein doctor`, `add_media` / `add_track` / `batch` ops, imports that are one atomic edit per file, and in the app a start screen, an import step with drag-and-drop and one-click indexing
+- [x] v0.14 — looking: `rein look` (a contact sheet of the cut, one moment, and a render check that reports black spans, white flashes, frozen stretches, drift and loudness) and `rein manual`, the one file an agent reads
 
 Known gaps: at most one audio (music) track, overlays are rectangle-in-rectangle pictures with no masks, corner radii or blend modes, and layout values are static per clip rather than animated over time; graphics ship with two compositions (`title`, `lower-third`), one graphics lane, and props that are static per clip — motion lives inside the Remotion component, not in the EDL — while the first render of each distinct graphic needs Node and Chrome; index quality on messy real-world audio is only tested on synthetic speech; captions are burned as a soft subtitle track rather than styled overlays, because the local ffmpeg has no libass; beat detection is tuned on synthetic clicks and music, and a speech-only file yields a weak grid (check `strength` before cutting on it); ducking is a hard knee on sentence spans — no sidechain look-ahead, no release curve, and a project with no indexed voice has nothing to duck under; transitions are two-way dissolves and wipes only, need unused frames on both sides of the cut, and cannot blend a clip trimmed flush to its media; tightening leaves a jump cut at every splice — which is what a tighten is for, and a smooth one needs a transition set afterwards — and a filler cut trusts word timings that are only accurate to about 50 ms, so an unusually long "um" can lose a frame of the next word; the agent loop is verified live against TokenHarbor's free `deepseek-v4.1-flash:free` tier on short narrated fixtures, not yet on long real footage; the app previews a composition in isolation in the inspector rather than compositing the full timeline in the browser — the proxy MP4 remains the truth for the cut — and the Tauri bundle is unsigned, so a downloaded build needs the usual macOS right-click-open, while changing `app/src` means rebuilding `src/rein/app_dist`.

@@ -55,7 +55,8 @@ introduction, and duck the music whenever she talks"
   list. Anchors are addressable, answers are bounded, and a reference the
   validator cannot find is refused.
 
-`docs/design.md` has the full design; `docs/index.md` has the index schema.
+`docs/design.md` has the full design; `docs/protocol.md` is the project file, the
+op grammar and the log as a contract; `docs/index.md` has the index schema.
 
 ## Install
 
@@ -115,6 +116,7 @@ hand to someone. Paths in `project.json` are relative to it.
 | `rein first-cut PROJECT` | lay everything imported end to end on the bed, audio underneath |
 | `rein doctor` | what this machine has, and what each missing piece is for |
 | `rein validate` / `inspect` | problems, and the resolved timeline in frames |
+| `rein look PROJECT` | a contact sheet of the cut; `--file out.mp4` checks the render instead |
 | `rein index PROJECT` | transcript, sentences, silences, shots, chapters, beats, frames |
 | `rein digest PROJECT` | the bounded overview an agent starts from |
 | `rein preview [PROJECT]` | the editor on localhost: a project, or the start screen (`--app` forces the React one) |
@@ -125,9 +127,14 @@ hand to someone. Paths in `project.json` are relative to it.
 | `rein render PROJECT` | the MP4 (`--proxy` for 360p, `--captions`) |
 | `rein captions PROJECT` | the transcript as SRT |
 | `rein undo` / `log` | step back one edit; read the history |
+| `rein manual` | the manual an agent reads: verbs, ops, anchors, what a refusal means |
 | `rein demo` | synthetic footage, a project and a render, for a first look |
 
 ## For agents
+
+`rein manual` prints the whole contract an agent needs in one file — the verbs,
+the ops, the anchor grammar and what each refusal code means — so a coding agent
+that can run a command can drive a project without reading the source.
 
 `rein mcp <project>` serves the timeline over MCP stdio: read tools (timeline,
 digest, transcript search, shots, silences, beats, frames, compositions, notes)

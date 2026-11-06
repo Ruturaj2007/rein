@@ -23,13 +23,23 @@ from .create import (
 from .duck import build_windows
 from .graphics import GraphicError, graphics_project
 from .indexer import IndexBuildError, index_project
+from .look import (
+    LookError,
+    VIDEO_SUFFIXES,
+    check_render,
+    describe_facts,
+    one_frame,
+    plan_sheet,
+    sample_frames,
+    write_sheet,
+)
 from .media import MediaError
 from .preview import serve as serve_preview
 from .project import ProjectFileError, load_project
 from .render import RenderError, render
 from .session import EditSession, SessionError, read_log
 from .timeline_tools import ToolBox
-from .timecode import format_time
+from .timecode import format_time, parse_seconds, seconds_to_frames
 from .tools import ToolError, get_overview
 from .validator import Report, validate
 
@@ -79,6 +89,52 @@ def _print_report(report: Report) -> None:
 def _load(path_str: str) -> tuple:
     path = Path(path_str)
     return load_project(path), path.parent
+
+
+def _print_look_report(issues) -> int:
+    """The same shape `rein validate` prints, for findings about a file."""
+    report = Report(issues=list(issues))
+    _print_report(report)
+    return 0 if report.ok else 1
+
+
+def _look_payload(facts, stats, issues, measured, timeline) -> dict:
+    return {
+        "file": str(facts.path),
+        "facts": {
+            "duration": round(facts.duration, 4),
+            "fps": facts.fps,
+            "width": facts.width,
+            "height": facts.height,
+            "vcodec": facts.vcodec,
+            "acodec": facts.acodec,
+            "sample_rate": facts.sample_rate,
+            "channels": facts.channels,
+            "frames": facts.frames or len(stats),
+        },
+        "timeline": (
+            {
+                "duration": round(timeline.duration / timeline.fps, 4),
+                "fps": timeline.fps,
+                "width": timeline.width,
+                "height": timeline.height,
+            }
+            if timeline is not None
+            else None
+        ),
+        "loudness": measured or None,
+        "issues": [
+            {
+                "code": issue.code,
+                "severity": issue.severity,
+                "at": issue.path,
+                "message": issue.message,
+                "hint": issue.hint,
+            }
+            for issue in issues
+        ],
+        "ok": not any(issue.severity == "error" for issue in issues),
+    }
 
 
 def cmd_validate(args) -> int:
@@ -213,6 +269,172 @@ def cmd_captions(args) -> int:
     )
     write_srt(cues, output)
     print(f"{len(cues)} cues -> {output}")
+    return 0
+
+
+def _look_moment(literal: str, fps: int) -> int:
+    """`4.5s`, `00:00:12.250` or `135f`, as a timeline frame."""
+    text = literal.strip()
+    if text.lower().endswith("f") and text[:-1].isdigit():
+        return int(text[:-1])
+    return seconds_to_frames(parse_seconds(text), fps)
+
+
+def _look_failed(issues) -> bool:
+    return any(issue.severity == "error" for issue in issues)
+
+
+def cmd_look(args) -> int:
+    target = Path(args.target)
+    checking_media = target.suffix.lower() in VIDEO_SUFFIXES
+
+    if checking_media and args.file:
+        print("look: give a project or a media file, not a project and --file too", file=sys.stderr)
+        return 2
+
+    # a media file on its own: what is in this take, before it is cut
+    if checking_media:
+        facts, stats, issues, measured = check_render(
+            target, loudness=not args.no_loudness
+        )
+        if args.json:
+            print(json.dumps(_look_payload(facts, stats, issues, measured, None), indent=2))
+            return 1 if _look_failed(issues) else 0
+        print(describe_facts(facts, measured))
+        print(f"  {len(stats)} frames scanned")
+        return _print_look_report(issues)
+
+    project, base_dir = _load(args.target)
+
+    # a render against the project it came from
+    if args.file:
+        report = validate(project, base_dir)
+        if report.resolved is None:
+            _print_report(report)
+            print("look: that project does not resolve, so there is nothing to compare")
+            return 1
+        timeline = report.resolved
+        # the render should carry sound whenever anything in the project has it,
+        # not only when there is a dedicated audio track: a video clip's own
+        # audio is part of the mix
+        expects_audio = bool(timeline.audio_track_ids) or any(
+            probe.has_audio for probe in timeline.probes.values()
+        )
+        facts, stats, issues, measured = check_render(
+            Path(args.file),
+            timeline=timeline,
+            project_has_audio=expects_audio,
+            loudness=not args.no_loudness,
+        )
+        if args.json:
+            print(json.dumps(_look_payload(facts, stats, issues, measured, timeline), indent=2))
+            return 1 if _look_failed(issues) else 0
+        print(describe_facts(facts, measured))
+        print(
+            f"  the timeline is {format_time(timeline.duration, timeline.fps)} "
+            f"at {timeline.width}x{timeline.height} @ {timeline.fps}fps"
+        )
+        print(f"  {len(stats)} frames scanned")
+        return _print_look_report(issues)
+
+    # the cut itself: one moment, or a sheet of them
+    report = validate(project, base_dir)
+    if not report.ok or report.resolved is None:
+        _print_report(report)
+        return 1
+    timeline = report.resolved
+
+    try:
+        if args.at:
+            frame = _look_moment(args.at, timeline.fps)
+            if frame < 0 or frame >= max(1, timeline.duration):
+                print(
+                    f"look: {args.at} is outside the film "
+                    f"(0 to {format_time(max(0, timeline.duration - 1), timeline.fps)})",
+                    file=sys.stderr,
+                )
+                return 2
+            output = (
+                Path(args.output)
+                if args.output
+                else base_dir / f"frame-{frame:06d}.png"
+            )
+            path = one_frame(timeline, frame, output)
+            if args.json:
+                print(
+                    json.dumps(
+                        {
+                            "file": str(path),
+                            "frame": frame,
+                            "at": format_time(frame, timeline.fps),
+                        },
+                        indent=2,
+                    )
+                )
+            else:
+                print(f"{path}  ({format_time(frame, timeline.fps)})")
+            return 0
+
+        count = max(1, args.columns) * max(1, args.rows)
+        steps = plan_sheet(timeline, count)
+        output = Path(args.output) if args.output else base_dir / "sheet.png"
+        layers = sum(step.layers for step in steps)
+        caption = (
+            f"{project.name}   {timeline.width}x{timeline.height} @ {timeline.fps}fps   "
+            f"{format_time(timeline.duration, timeline.fps)}"
+        )
+        path = write_sheet(
+            steps,
+            timeline,
+            output,
+            columns=args.columns,
+            rows=args.rows,
+            caption=caption,
+            from_file=Path(args.source) if args.source else None,
+        )
+    except LookError as exc:
+        print(f"look: {exc}", file=sys.stderr)
+        if exc.hint:
+            print(f"  hint: {exc.hint}", file=sys.stderr)
+        return 1
+
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "file": str(path),
+                    "frames": [step.frame for step in steps],
+                    "from": str(args.source) if args.source else "source media",
+                },
+                indent=2,
+            )
+        )
+        return 0
+    print(f"{path}  ({len(steps)} frames of {format_time(timeline.duration, timeline.fps)})")
+    if args.source:
+        print(f"  sampled from {args.source}: the composited picture")
+    else:
+        print("  sampled from the base track's own media")
+        if layers:
+            print(
+                f"  {layers} moment{'s' if layers != 1 else ''} have overlays or graphics "
+                "above them; those are composited only in the render, so `--source out.mp4` "
+                "shows them"
+            )
+    return 0
+
+
+def cmd_manual(args) -> int:
+    path = Path(__file__).with_name("agent_manual.md")
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        print(f"manual: {path} is missing from this install", file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps({"path": str(path), "text": text}, indent=2))
+    else:
+        print(text)
     return 0
 
 
@@ -1067,6 +1289,32 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("project")
     p.set_defaults(func=cmd_inspect)
 
+    p = sub.add_parser(
+        "look",
+        help="look at the film: a contact sheet, one moment, or a check of the render",
+    )
+    p.add_argument("target", help="a project file, or a video file to inspect on its own")
+    p.add_argument(
+        "at", nargs="?", help="write one moment out as a PNG: 4.5s, 00:00:12.250 or 135f"
+    )
+    p.add_argument(
+        "--file", help="check this rendered file against the project (facts, spans, loudness)"
+    )
+    p.add_argument(
+        "--source",
+        help="sample the sheet from this file — a render, so overlays and graphics show",
+    )
+    p.add_argument("-c", "--columns", type=int, default=4, help="sheet columns (default 4)")
+    p.add_argument("-r", "--rows", type=int, default=3, help="sheet rows (default 3)")
+    p.add_argument("-o", "--output", help="where to write the PNG")
+    p.add_argument(
+        "--no-loudness",
+        action="store_true",
+        help="skip the loudness pass (it decodes the whole audio stream)",
+    )
+    p.add_argument("--json", action="store_true", help="machine-readable output")
+    p.set_defaults(func=cmd_look)
+
     p = sub.add_parser("index", help="build the media index (transcript, shots, silences, beats, frames)")
     p.add_argument("project")
     p.add_argument("--force", action="store_true", help="re-index media even when unchanged")
@@ -1192,12 +1440,24 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--dir", type=Path, default=Path("rein-demo"))
     p.set_defaults(func=cmd_demo)
 
+    p = sub.add_parser(
+        "manual",
+        help="print the agent manual: everything a coding agent needs to drive rein",
+    )
+    p.add_argument("--json", action="store_true", help="machine-readable output")
+    p.set_defaults(func=cmd_manual)
+
     args = parser.parse_args(argv)
     try:
         return args.func(args)
     except (ProjectFileError, SessionError) as exc:
         print(str(exc), file=sys.stderr)
         return 2
+    except LookError as exc:
+        print(f"look: {exc}", file=sys.stderr)
+        if exc.hint:
+            print(f"  hint: {exc.hint}", file=sys.stderr)
+        return 1
     except GraphicError as exc:
         # the graphics lane is the one thing that may simply not exist in a
         # wheel install, so its refusal is the one a user is most likely to see

@@ -9,6 +9,21 @@ fix.
 
 ### Added
 
+- `rein look` — the first thing in rein that looks at a *file* rather than a
+  document. `rein look P` draws a contact sheet of evenly spaced moments across the
+  cut, each captioned with its timecode and clip; `rein look P 12.5s` writes one
+  moment at full width; `rein look P --source out.mp4` samples the same sheet from a
+  render, so overlays and graphics show; `rein look P --file out.mp4` checks a
+  render against the project. That check is one grey decode pass plus `ffprobe` and
+  `loudnorm`: black spans, white flashes, frozen stretches, a mostly-black film, a
+  duration a frame off the timeline, a frame-rate or size mismatch, a missing
+  soundtrack, and a mix that is too hot, too quiet or silent. Findings are the
+  validator's `Issue` shape with stable codes, so it prints like `rein validate` and
+  exits 1 on an error. `rein look take.mp4` checks a take before it is cut.
+- `rein manual` prints `src/rein/agent_manual.md` — the verbs, the ops, the anchor
+  grammar, and what each refusal code means, in one file, shipped in the wheel. A
+  coding agent that can run a command can drive a project without reading the
+  source.
 - The release workflow builds the macOS app: a `macos-app` job installs Node and
   Rust, builds the frontend the shell points at, bundles `Rein.app` unsigned, and
   attaches it to the release beside the wheel and the sdist.
