@@ -15,18 +15,33 @@ working here are `docs/agent-rules.md`.
 - `## Blocked on Ruturaj` is not a to-do list for an agent. It is the part only a
   human can do, and it is where the project actually stalls.
 
-## Night shift (00:10 → 05:00 IST)
+## The shift (00:10 → 20:30 IST, nine runs a day)
 
-Four cron jobs on this Mac, all on the Agent Pass pool (`thpool-agent`, :8789),
-one writer at a time:
+Two quota pools, split by what the work needs rather than by convenience. The
+**free pool** (`tokenharbor`, :8788, 12 accounts, `:free` models) carries the
+mechanical volume, because those runs are volume and nothing else. The **Agent
+Pass pool** (`thpool-agent`, :8789, 2 accounts) carries judgement: the release
+step that matters, the adversarial audit, the weekly review. Roughly two thirds
+of the runs no longer touch paid quota.
 
-| IST | job | id | model |
-|---|---|---|---|
-| 00:10 | rein build 1 | `084cea1e230d` | `deepseek-v4.1-flash-1017` |
-| 01:40 | rein release | `34bc6eacf6e0` | same — `docs/release-checklist.md` |
-| 03:10 | rein proof | `11fec60cb3fc` | same — `docs/proof-checklist.md` |
-| 04:40 | rein verifier | `7a08a1756274` | `claude-haiku-5.5` — different family on purpose |
-| Sun 09:00 | rein weekly review | `7a4d5614cadb` | default |
+| IST | job | id | pool · model | track |
+|---|---|---|---|---|
+| 00:10 | rein build 1 | `084cea1e230d` | free · `deepseek-v4.1-flash:free` | repair |
+| 01:40 | rein release | `34bc6eacf6e0` | **pass** · `deepseek-v4.1-flash-1017` | release |
+| 03:10 | rein proof | `11fec60cb3fc` | free · `deepseek-v4.1-flash:free` | proof |
+| 04:40 | rein verifier | `7a08a1756274` | **pass** · `claude-haiku-5.5` | audit |
+| 11:30 | rein build 2 | `b7ac5563a878` | free · `deepseek-v4.1-flash:free` | repair |
+| 14:00 | rein release 2 | `43a2cff07dd3` | free · `deepseek-v4.1-flash:free` | release |
+| 17:30 | rein proof 2 | `282ad3a0bfd9` | free · `deepseek-v4.1-flash:free` | proof |
+| 20:30 | rein verifier 2 | `aa4e4d4bf21f` | free · `mimo-v2.6-flash:free` | audit |
+| Sun 09:00 | rein weekly review | `7a4d5614cadb` | **pass** · `deepseek-v4.1-flash-1017` | review |
+
+Two slots per track is throughput, not a repeat count: the roles stay distinct,
+and the lock still means one writer at a time. The second verifier exists because
+two writers per track per day produce commits faster than one 04:40 audit can
+clear them; it shares the same cursor file, so it never re-audits what the other
+already checked, and it may only revert on a red suite, a weakened test or a
+claim the diff contradicts — not on taste.
 
 **Three tracks, not three builders.** The first version ran the same builder
 three times: one job with a repeat count. That reads as activity while the
