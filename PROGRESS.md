@@ -151,6 +151,87 @@ Folded into the tracks that own the artefact: old item 8
       (undo, the preview activity panel, the tests that assert record counts)
       tolerate the new record kind, or the design says plainly why they cannot.
 
+- [ ] **12. The audit cursor's filename does not exist.** Both verifier prompts
+      and `PROGRESS.md` (the shift section) name
+      `~/.hermes/state/rein-verified-sha`; the only file on disk is
+      `~/.hermes/state/rein-verified.sha.tmp` (41 bytes, written 2026-11-27
+      13:00, content `8c2cc09`), so a verifier that follows its own prompt starts
+      with no baseline and can only guess. Evidence: `ls -la
+      ~/.hermes/state/rein-verified*` prints just the `.tmp`; `grep -rn
+      rein-verified-sha` matches `PROGRESS.md` and both jobs in
+      `~/.hermes/cron/jobs.json`. Acceptance: one canonical path that every audit
+      run writes and both verifiers read, and the stray `.tmp` gone.
+
+- [ ] **13. The nightshift wake guard is written but not loaded.**
+      `~/Library/LaunchAgents/com.ruturaj.rein.nightshift.plist` exists
+      (`caffeinate -i -m -s -t 22500` at 00:00 = 00:00–06:15, matching what the
+      shift section claims), but `launchctl print gui/501/com.ruturaj.rein.nightshift`
+      answers "Could not find service", and `launchctl bootstrap` from a gateway
+      child is refused by the supervised-gateway guard (both checked 2026-11-27
+      20:30). Nothing runs it, so the 00:10 build has no wake guard unless a
+      human loads it. Acceptance: `launchctl print` shows the service from a
+      plain Terminal, or the shift section says plainly that the guard is
+      currently unloaded.
+
+- [ ] **14. `rein doctor` exits 0 even when it cannot index or render.** From a
+      wheel install with `PATH` stripped of ffmpeg/ffprobe it prints
+      `missing, and needed to index or render: ffmpeg, ffprobe` and returns 0
+      (checked 2026-11-27 20:30; the tests assert `== 0`), so R4's
+      `scripts/verify-install.sh` and CI cannot gate on the exit code and would
+      stay green on a machine that cannot render. Decide it rather than inherit
+      it: either a non-zero exit when a `core` row is unsatisfied, with the tests
+      updated, or one line in `docs/release-checklist.md` saying R4 must read the
+      rows instead of the code.
+
+## Verification
+
+Audit runs, newest first: cursor — what was checked, verdict plus evidence.
+
+- **2026-11-27 20:30 (verifier 2, free pool) — cursor `8c2cc09` → `c3ded27`,
+  9 commits, 0 reverted, 3 findings filed (queue 12–14).** Suite green before
+  and after: `421 passed, 1 skipped`, and the same under
+  `env -u TOKENHARBOR_API_KEY`; `git status` clean, no test deleted or skipped
+  anywhere in the range (the `tests/` diff has no removed lines), no version
+  bump (`pyproject.toml` untouched, tags still `v0.13.1`), no tag or PyPI
+  (release stayed "without publishing": `curl pypi.org/pypi/rein-video` → 404).
+- `dd53d18` Schedule the night shift — **kept**: every row of the `## The shift`
+  table (nine ids, IST times, models) matches `~/.hermes/cron/jobs.json`
+  exactly, including the 6 free / 3 pass split the body claims.
+- `c68bf4c` Three tracks, shift lock moved into a script — **kept**:
+  `python3 scripts/shift-lock.py acquire` returned 0 here (and 9 while held);
+  both verifier prompts in `jobs.json` contain the artefact / weakened-test /
+  revert / cursor checks the commit says were added.
+- `122bbc3` R11 version step — **kept**: R11 is in
+  `docs/release-checklist.md` and unchecked, and nothing in the range bumped a
+  version or wrote a CHANGELOG release section.
+- `cbebe39` R1/R2 wheel — **kept, re-proved from HEAD**: `python -m build` →
+  `twine check --strict` both PASSED; a venv made from `.venv/bin/python`
+  installs the wheel and prints `rein 0.13.1` with
+  `import rein` resolving to `site-packages`, not the checkout; `dist/` carries
+  the 13:08 build the message describes.
+- `dc8bd7b` Fold the duplicated queue items — **kept**: items 8/10/11 are gone
+  from the build queue and the fold note names R4/P1/P3 as their owners.
+- `2be5abe` P1 long-footage report — **kept, re-run**: `--prove` exit 0 on a
+  real 15s/3-clip film (7 proposed → 5 accepted, 2 refused, 1 reversed, 4 live,
+  all asserted; index 11.9s, render 1.3s, `look --file` verdict clean); the two
+  negative paths it claims do fire — a journal missing one landed edit gives
+  `MISMATCH 4 accepted edits in the journal, 5 in the log` and exit 1, and an
+  `-t 8` truncation gives `DURATION_DRIFT` from `rein look --file` with exit 1.
+- `f10faba` Two slots per track — **kept**: pool/model per job in `jobs.json`
+  is tokenharbor `:free` for build/proof/release-2/verifier-2 and thpool-agent
+  for release/verifier/weekly review, i.e. the 6/3 split described.
+- `b7d314a` File findings you may not fix — **kept**:
+  `docs/agent-rules.md` has the new "Findings you may not fix" section and
+  queue item 10 states the byte-identical-`project.json` invariant.
+- `c3ded27` R3 doctor — **kept, re-proved from the built artefact**: fresh
+  wheel install, `rein doctor` run from `/tmp` exits 0 with `sidecar  not
+  shipped in the wheel` and `whisper  faster-whisper 1.2.1` + CT2 caches only;
+  hiding `faster_whisper` gives `missing, and needed to index or render:
+  whisper`; stripping ffmpeg/ffprobe from `PATH` gives `missing, and needed to
+  index or render: ffmpeg, ffprobe`. Three new tests, no existing assertion
+  touched — but doctor still exits 0 in every one of those failure states
+  (queue 14).
+
 ## Log
 
 Newest first. One line per run: date — item — what landed — verification.
