@@ -110,26 +110,16 @@ or whose claim is false. It does not fix forward at 5am.
       `assets/` forever. `rein prune P` reports unreferenced assets;
       `--yes` deletes them. Acceptance: tests with a synthetic project
       (referenced file survives, orphan is listed then removed).
-- [ ] **8. `scripts/verify-install.sh`.** Build a wheel, install it into a
-      throwaway venv made from the project interpreter, run `rein --version`
-      and one real verb. This is the only proof that the README's first command
-      works. Acceptance: the script runs green from the repo root and prints the
-      commands it ran.
 - [ ] **9. `docs/agents.md` — the MCP door.** Document `rein mcp` as the
       reversible-edit layer for other agents (config snippet plus a working
       example that opens a project, makes one edit, undoes it, renders). If a
       documented Python entry point does not exist, say CLI/MCP only rather than
       inventing an API. Acceptance: every command in the doc was run once.
-- [ ] **10. `scripts/long-footage-report.py`.** One command that takes a project
-      and prints the numbers the proof needs: index wall-clock, edits
-      proposed/accepted/rejected/reversed from `.rein/ops.jsonl`, render time,
-      and the `look --file` verdict. So when the footage arrives the report is
-      produced, not estimated. Acceptance: runs on a synthetic project and
-      prints sane counts.
-- [ ] **11. Record the 60-second demo.** A screen capture of a real edit in the
-      preview editor, scripted so it can be re-shot. OpenFilm's README has a
-      launch video; the README here has none. Acceptance: an MP4 committed (or
-      linked) with the exact commands used to produce it.
+
+Folded into the tracks that own the artefact: old item 8
+(`scripts/verify-install.sh`) → **R4**; old item 10
+(`scripts/long-footage-report.py`) → **P1**; old item 11 (the 60-second demo) →
+**P3**. Two tracks building the same script is how a night ends in a revert.
 
 ## Log
 
