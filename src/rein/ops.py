@@ -382,10 +382,15 @@ def apply_op(doc: dict[str, Any], op: str, args: dict[str, Any]) -> None:
         if any(c["id"] == clip["id"] for c in track["clips"]):
             raise OpError("DUP_CLIP_ID", f"clip id {clip['id']!r} already exists")
         index = args.get("index")
-        if index is None or index >= len(track["clips"]):
+        if (
+            isinstance(index, bool)
+            or not isinstance(index, int)
+            or index < 0
+            or index >= len(track["clips"])
+        ):
             track["clips"].append(dict(clip))
         else:
-            track["clips"].insert(int(index), dict(clip))
+            track["clips"].insert(index, dict(clip))
         return
 
     if op == "add_graphic":

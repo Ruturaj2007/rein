@@ -120,6 +120,12 @@ def test_add_clip_persists_and_logs(session, project_path):
     }
 
 
+def test_add_clip_with_negative_index_appends(session, project_path):
+    result = session.apply("add_clip", {"track": "v1", "clip": NEW_CLIP, "index": -1})
+    assert result["ok"], result
+    assert clip_ids(project_path)[:3] == ["c1", "c2", "c3"]
+
+
 def test_invalid_edit_is_refused_and_nothing_is_written(session, project_path):
     before = project_path.read_text()
     clip = dict(NEW_CLIP, source_out="9s")

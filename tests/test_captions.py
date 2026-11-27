@@ -40,6 +40,39 @@ def test_cues_map_source_time_into_timeline_time():
     ]
 
 
+def test_audio_tracks_do_not_duplicate_cues():
+    doc = timeline()
+    doc["tracks"].append(
+        {
+            "id": "a1",
+            "kind": "audio",
+            "clips": [
+                {
+                    "id": "c1a",
+                    "kind": "audio",
+                    "media": "interview",
+                    "start": 2.0,
+                    "end": 4.0,
+                    "source_in": 1.0,
+                    "source_out": 3.0,
+                }
+            ],
+        }
+    )
+    sentences = {"interview": [{"start_s": 1.8, "end_s": 2.4, "text": "inside the clip"}]}
+    assert cues_from_sentences(doc, sentences) == [
+        {"start": 2.8, "end": 3.4, "text": "inside the clip"}
+    ]
+
+
+def test_write_vtt_keeps_commas_in_caption_text(tmp_path):
+    cues = [{"start": 1.0, "end": 2.0, "text": "hello, world\nyes, really"}]
+    path = write_vtt(cues, tmp_path / "captions.vtt")
+    assert path.read_text() == (
+        "WEBVTT\n\n1\n00:00:01.000 --> 00:00:02.000\nhello, world\nyes, really\n"
+    )
+
+
 def test_srt_and_vtt_exports(tmp_path):
     cues = [
         {

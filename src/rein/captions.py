@@ -23,6 +23,10 @@ def cues_from_sentences(
 ) -> list[dict[str, Any]]:
     cues: list[dict[str, Any]] = []
     for track in timeline["tracks"]:
+        # captions belong to the picture; an audio track carrying the same
+        # media would only repeat every cue
+        if track.get("kind") != "video":
+            continue
         for clip in track["clips"]:
             source_in = float(clip["source_in"])
             source_out = float(clip["source_out"])
@@ -102,13 +106,19 @@ def _timestamp(seconds: float, separator: str = ",") -> str:
     return f"{hours:02d}:{minutes:02d}:{secs:02d}{separator}{millis:03d}"
 
 
-def to_srt(cues: list[dict[str, Any]]) -> str:
+def _cues_body(cues: list[dict[str, Any]], separator: str) -> str:
     blocks = []
     for index, cue in enumerate(cues, start=1):
         blocks.append(
-            f"{index}\n{_timestamp(cue['start'])} --> {_timestamp(cue['end'])}\n{cue['text']}"
+            f"{index}\n"
+            f"{_timestamp(cue['start'], separator)} --> {_timestamp(cue['end'], separator)}\n"
+            f"{cue['text']}"
         )
     return "\n\n".join(blocks) + ("\n" if blocks else "")
+
+
+def to_srt(cues: list[dict[str, Any]]) -> str:
+    return _cues_body(cues, ",")
 
 
 def write_srt(cues: list[dict[str, Any]], path: str | Path) -> Path:
@@ -119,7 +129,8 @@ def write_srt(cues: list[dict[str, Any]], path: str | Path) -> Path:
 
 
 def write_vtt(cues: list[dict[str, Any]], path: str | Path) -> Path:
-    body = to_srt(cues).replace(",", ".")
+    # only the timestamp separator changes in WebVTT; caption text keeps its commas
+    body = _cues_body(cues, ".")
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("WEBVTT\n\n" + body, encoding="utf-8")
