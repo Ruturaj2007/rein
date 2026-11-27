@@ -15,6 +15,39 @@ working here are `docs/agent-rules.md`.
 - `## Blocked on Ruturaj` is not a to-do list for an agent. It is the part only a
   human can do, and it is where the project actually stalls.
 
+## Night shift (00:10 → 05:00 IST)
+
+Four cron jobs on this Mac, all on the Agent Pass pool (`thpool-agent`, :8789),
+one writer at a time:
+
+| IST | job | id | model |
+|---|---|---|---|
+| 00:10 | rein build 1 | `084cea1e230d` | `deepseek-v4.1-flash-1017` |
+| 01:40 | rein build 2 | `34bc6eacf6e0` | same |
+| 03:10 | rein build 3 | `11fec60cb3fc` | same |
+| 04:40 | rein verifier | `7a08a1756274` | `claude-haiku-5.5` — different family on purpose |
+| Sun 09:00 | rein weekly review | `7a4d5614cadb` | default |
+
+**Why this shape.** The failure mode of many agents on one repo is not too little
+output, it is plausible work nobody checked. So the builders run in sequence and
+each one takes the next item; the verifier runs last, on a *different model
+family*, may `git revert` a commit whose test was weakened or whose claim is
+false, and files the rest as new queue items. It does not fix forward at 5am.
+
+**Mechanics, not good intentions.**
+
+- Shift lock: `~/.hermes/state/rein-shift.lock`, created with `O_EXCL`, stale
+  after 90 minutes. Any run that cannot take it exits instead of editing a repo
+  another run owns — that is what makes a catch-up burst safe.
+- Audit cursor: the verifier records the last audited commit in
+  `~/.hermes/state/rein-verified-sha`, so it audits exactly what the night
+  produced rather than guessing.
+- Power: the shift only fires while the Mac is awake. Lid open and on AC power,
+  or nothing runs and `catch_up` collapses the night into one run on wake. The
+  launchd agent `com.ruturaj.rein.nightshift` runs `caffeinate` 00:00–06:15; load
+  it once from a plain Terminal (the gateway refuses `launchctl bootstrap`):
+  `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.ruturaj.rein.nightshift.plist`.
+
 ## Blocked on Ruturaj
 
 | # | Blocked item | Why it is the bottleneck |
