@@ -190,9 +190,40 @@ Folded into the tracks that own the artefact: old item 8
       whether doctor *should* exit non-zero for `rein agent` and CI, and what that
       does to `tests/test_cli.py`'s `== 0` assertions — is still open.
 
+- [ ] **15. `rein doctor` says render needs whisper.** The closing line
+      `missing, and needed to index or render: whisper` (`src/rein/cli.py`, the
+      whisper row is `kind="core"`) is false for render: `grep -c 'indexer\|faster_whisper'
+      src/rein/render.py` prints `0`. Seen by the 04:40 audit in a wheel install with
+      `faster_whisper` blocked (`~/.hermes/cache/scratch/verify-install.log`).
+      Acceptance: doctor names only the verbs that need the missing piece, and a
+      test pins that wording.
+
+- [ ] **16. Re-land P2 with an artefact that survives.** `scripts/smoke-e2e.sh`
+      (`8f030c1`) was reverted in `19e9ad3` by the 04:40 audit: on a passing run its
+      EXIT trap deletes the work dir, so the `artefact:` path it prints does not
+      exist afterwards, and the ticked P2 pointed at nothing. Acceptance: on success
+      the script leaves the render where it prints it (or prints a path that
+      exists), the P2 tick cites that file, and `rein look --file` runs on it. The
+      rest of `8f030c1` passed the audit: the pass path, the three corruptions
+      (DURATION_DRIFT, MISSING_AUDIO, FROZEN_SPAN) and the muted re-mux exit 1.
+
+- [ ] **17. `verify-install.sh` writes into the checkout.** Its header says
+      everything happens outside the checkout, but `python -m build` re-wrote
+      `src/rein_video.egg-info/` in the tree (gitignored; mtime 04:44 from the audit
+      run). Harmless to the wheel, false to the header. Acceptance: build from a copy,
+      or clean the egg-info, or correct the header.
+
 ## Verification
 
 Audit runs, newest first: cursor — what was checked, verdict plus evidence.
+
+- **2026-11-28 04:40 (verifier, claude-haiku-5.5) — cursor `c3ded27` → `19e9ad3`, 5 commits audited, 1 reverted, 3 findings filed (queue 15–17).** Suite green before and after: `425 passed, 1 skipped`, and the same under `env -u TOKENHARBOR_API_KEY`. No test line removed anywhere in the range (`git diff c3ded27..HEAD -- tests/ | grep '^-'` is empty). No version bump. No tag created in the window and no PyPI: `curl pypi.org/pypi/rein-video/json` → 404; origin's tags are `v0.13.0` and `v0.13.1`, both pre-window (`git ls-remote --tags origin`).
+- `ca15d72` faster-whisper optional extra — **kept**: `pyproject.toml` moves it to `index` and `dev` keeps it, so CI's `pip install -e ".[dev]"` (ci.yml:40) still gets it. With `faster_whisper` blocked, `smoke-e2e` exits 0 (edits, render, `look --file` clean: 640x360, 156 frames, −22.1 LUFS), and `rein index` exits 1 with `transcription needs the optional index extra: pip install "rein-video[index]"`.
+- `8444127` R4 verify-install — **kept**: exits 0 from a clean temp dir (build → `twine check --strict` → wheel into a fresh venv → `rein 0.13.1` = pyproject → doctor rows). A planted `WANT=9.9.9-planted` in a `git archive` copy exits 1 and names both versions. Caveats are queue 15 (doctor's closing line) and 17 (egg-info in the checkout).
+- `cb074fa` close queue 12 — **kept**: `~/.hermes/state/rein-verified-sha` exists (41 bytes, `c3ded27c5a12…`) and the stray `.tmp` is gone.
+- `8f030c1` P2 smoke-e2e — **REVERTED in `19e9ad3`**. The P2 tick needs an artefact to point at, and the passing run deletes the one it prints (`film/out.mp4` under the EXIT trap; the path from its log is gone after the run). With `REIN_SMOKE_KEEP=1` the same script produced a clean out.mp4 (ffprobe: h264 640x360 + aac, 5.200s, 156 frames; `look --file` OK), so the work is sound and only the artefact rule failed. Re-land is queue 16. Suite 425 passed after the revert.
+- `d3cbb9e` the 20:30 audit's own log — **kept**: PROGRESS-only, no code claim. Not re-run beyond the current suite.
+- Still open, not in this window: queue 13. At 04:40 `launchctl print gui/501/com.ruturaj.rein.nightshift` still reports "Could not find service", so the 00:00 wake guard is unloaded.
 
 - **2026-11-27 20:30 (verifier 2, free pool) — cursor `8c2cc09` → `c3ded27`,
   9 commits, 0 reverted, 3 findings filed (queue 12–14).** Suite green before
@@ -242,6 +273,8 @@ Audit runs, newest first: cursor — what was checked, verdict plus evidence.
 ## Log
 
 Newest first. One line per run: date — item — what landed — verification.
+
+- 2026-11-28 04:40 — **audit** (verifier) — reverted `8f030c1` (P2 smoke-e2e) in `19e9ad3`: the ticked P2 had no artefact on disk after its passing run; filed queue 15–17. Verified: suite 425 passed before and after; base install with faster-whisper blocked gives smoke-e2e exit 0 and `rein index` exit 1 with the extra line; `verify-install.sh` exit 0, and a planted version fault exits 1.
 
 - 2026-11-28 — **R4** (release-checklist) — `scripts/verify-install.sh` is now the
   one command that reproduces R1–R3 from the repo root: build into a fresh temp
