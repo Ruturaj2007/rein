@@ -136,6 +136,21 @@ Folded into the tracks that own the artefact: old item 8
 (`scripts/long-footage-report.py`) → **P1**; old item 11 (the 60-second demo) →
 **P3**. Two tracks building the same script is how a night ends in a revert.
 
+- [ ] **10. Persist refused edits, not only landed ones.** The validator's
+      refusals die in the caller: `.rein/ops.jsonl` records what landed and what
+      was undone, so a refused proposal leaves no trace anywhere. rein's claim is
+      that an edit can be *refused*, attributed and reversed — the refused half
+      is currently unauditable, and `scripts/long-footage-report.py` can only
+      count refusals because its own driver writes a side journal
+      (`--attempts`) and cross-checks it against the log. Append refusals as
+      their own log record (op, args, refusal code, author, timestamp) without
+      touching `project.json` — a refusal must still leave the project
+      byte-identical — and let the report read refusals from the log alone.
+      Acceptance: a refused edit appears in the log with its stable code; the
+      report's refusal count drops the side journal; `read_log` consumers
+      (undo, the preview activity panel, the tests that assert record counts)
+      tolerate the new record kind, or the design says plainly why they cannot.
+
 ## Log
 
 Newest first. One line per run: date — item — what landed — verification.

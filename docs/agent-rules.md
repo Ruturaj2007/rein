@@ -52,6 +52,15 @@ against a paid model to prove something a unit test can prove.
   old behaviour was wrong. No emoji, no "update", no changelog filler.
 - Keep `CHANGELOG.md`'s `[Unreleased]` section honest for anything user-visible.
 
+## Findings you may not fix
+
+A writer that is forbidden to add features still learns things. Do not drop them:
+append a numbered item to `PROGRESS.md`'s `## Queue` in the same commit, with
+one line of evidence (the command and what it printed), and say so in your
+report. A defect nobody wrote down is a defect the next run has to rediscover.
+
+Then continue with your own step. Filing is not scope creep; silence is.
+
 ## Never
 
 - `git push --force`, `git commit --no-verify`, `git tag`, publishing to PyPI, or
