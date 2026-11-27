@@ -181,7 +181,11 @@ Folded into the tracks that own the artefact: old item 8
       stay green on a machine that cannot render. Decide it rather than inherit
       it: either a non-zero exit when a `core` row is unsatisfied, with the tests
       updated, or one line in `docs/release-checklist.md` saying R4 must read the
-      rows instead of the code.
+      rows instead of the code. **R4 took the second option (2026-11-28):**
+      `scripts/verify-install.sh` reports `doctor exit status: N (informational)`
+      and gates on the sidecar / whisper / traceback rows. The wider question —
+      whether doctor *should* exit non-zero for `rein agent` and CI, and what that
+      does to `tests/test_cli.py`'s `== 0` assertions — is still open.
 
 ## Verification
 
@@ -235,6 +239,20 @@ Audit runs, newest first: cursor — what was checked, verdict plus evidence.
 ## Log
 
 Newest first. One line per run: date — item — what landed — verification.
+
+- 2026-11-28 — **R4** (release-checklist) — `scripts/verify-install.sh` is now the
+  one command that reproduces R1–R3 from the repo root: build into a fresh temp
+  dir, `twine check --strict` on both artefacts, install that *wheel* into a venv
+  the checkout was never on the path of, assert `rein --version` equals
+  `pyproject.toml`'s version, assert `import rein` resolves inside that venv, then
+  read `rein doctor`'s rows from inside the wheel (sidecar `not shipped in the
+  wheel`, whisper `faster-whisper not installed (optional `index` extra)`, no
+  traceback). Every command is echoed, and it exits on the first failure.
+  Verified: green end to end (~55s, exit 0), and the three failure paths fired
+  under planted faults (no `.venv`; a forced `WANT=9.9.9`; a `graphics/package.json`
+  planted beside site-packages) — exit 1 each, with the failing command named.
+  Suite unchanged at 425 passed, 1 skipped. Doctor's exit code is reported, not
+  gated (closes queue 14's second option).
 
 - 2026-11-28 — item 2 — `faster-whisper` moved out of `dependencies` into the
   `index` extra (`pip install "rein-video[index]"`, `dev` keeps it for the

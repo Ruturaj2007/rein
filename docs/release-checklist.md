@@ -19,9 +19,12 @@ human step becomes five minutes of clicking instead of an evening of yak-shaving
 - [x] **R3. `rein doctor` runs clean from that install.** No traceback, and it
       tells the truth about the graphics sidecar (absent in a wheel) and the
       Whisper extra. Whatever it cannot see, it must say it cannot see.
-- [ ] **R4. `scripts/verify-install.sh` reproduces R1–R3 in one command.** Green
+- [x] **R4. `scripts/verify-install.sh` reproduces R1–R3 in one command.** Green
       from the repo root, prints every command it ran, exits non-zero on the
-      first failure.
+      first failure. It reads `rein doctor`'s **rows**, not its exit code: doctor
+      returns 0 even when a core row is missing (PROGRESS queue 14), so the script
+      reports the status as informational and asserts the sidecar, whisper and
+      traceback rows instead.
 - [ ] **R5. The sdist is complete.** Unpack it in a temp dir and check every path
       the README links to exists (CHANGELOG, CONTRIBUTING, SECURITY, `docs/*.md`,
       LICENSE). A packager who gets a sdist that points at missing files is a
@@ -82,3 +85,17 @@ output that mattered.
   `missing, and needed to index or render: whisper` and `pip install faster-whisper`.
   The row now reports the import, not a possibly-unrelated cached model, and the
   closing line no longer lists `ffmpeg`/`ffprobe` as things rein can do without.
+- 2026-11-28 — **R4** — `scripts/verify-install.sh` from the repo root, exit 0 in
+  ~55s from a clean temp dir: `python -m build` → `twine check --strict` PASSED on
+  both artefacts → the *wheel* installed into a venv the checkout was never on
+  the path of → that venv's `rein --version` → `rein 0.13.1`
+  (`pyproject.toml` says 0.13.1), `import rein` →
+  `.../site-packages/rein/__init__.py`, and `rein doctor` from inside the wheel
+  prints `sidecar  not shipped in the wheel` and
+  `faster-whisper not installed (optional `index` extra)`. Every command is
+  echoed by a `run()` wrapper, so the output is a transcript. Failure paths were
+  proved with planted faults rather than assumed: no `.venv` → exit 1 with the
+  venv command; a planted `WANT=9.9.9` → exit 1 `installed command reports 'rein
+  0.13.1', pyproject.toml says 'rein 9.9.9-planted'`; a `graphics/package.json`
+  planted beside site-packages (so doctor believes the sidecar shipped) → exit 1
+  `sidecar row does not say the sidecar is not shipped in the wheel`.
