@@ -38,6 +38,14 @@ fix.
 - `scripts/bump-version.py` now writes `app/src-tauri/Cargo.toml`. It was the
   fifth place the version lives, and missing it stamped the built `.app` with
   0.12.2 while its DMG was named after the new tag.
+- `rein doctor` no longer claims `rein index` and `rein render` work without the
+  tools they need. Each row records whether the core verbs require it, so a
+  machine missing `ffmpeg` reads "missing, and needed to index or render" rather
+  than being listed among the things rein can do without. The Whisper row reports
+  whether the `faster-whisper` library is importable, with the exact install line
+  when it is not, instead of passing on the strength of some unrelated cached
+  model; and a wheel install says the Node sidecar is "not shipped in the wheel"
+  rather than looking merely unconfigured.
 
 ## [0.13.1] — 2026-11-06
 

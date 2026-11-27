@@ -16,7 +16,7 @@ human step becomes five minutes of clicking instead of an evening of yak-shaving
       Create the venv from `.venv/bin/python -m venv` (the project needs
       >=3.11), `pip install dist/*.whl`, and `rein --version` must print the
       version in `pyproject.toml`. An editable install is not evidence.
-- [ ] **R3. `rein doctor` runs clean from that install.** No traceback, and it
+- [x] **R3. `rein doctor` runs clean from that install.** No traceback, and it
       tells the truth about the graphics sidecar (absent in a wheel) and the
       Whisper extra. Whatever it cannot see, it must say it cannot see.
 - [ ] **R4. `scripts/verify-install.sh` reproduces R1–R3 in one command.** Green
@@ -71,3 +71,14 @@ output that mattered.
   `.../site-packages/rein/__init__.py`, not the checkout. `rein doctor` from that
   install prints every row and `sidecar  not in this install` with its hint —
   R3's subject, not yet ticked.
+- 2026-11-27 — **R3** — rebuilt the wheel
+  (`.venv/bin/python -m build --outdir /tmp/rein-dist-r3`, `twine check --strict`
+  PASSED) and installed it into a fresh `/tmp/rein-install-check`; from `/tmp`,
+  `rein doctor` exits 0 with no traceback and rows
+  `sidecar  not shipped in the wheel` (clone the repo, npm install in graphics/,
+  set REIN_GRAPHICS_DIR) and `whisper  faster-whisper 1.2.1  Systran/faster-whisper-*`.
+  Hiding the library in the same installed code
+  (`sys.modules['faster_whisper']=None`) prints
+  `missing, and needed to index or render: whisper` and `pip install faster-whisper`.
+  The row now reports the import, not a possibly-unrelated cached model, and the
+  closing line no longer lists `ffmpeg`/`ffprobe` as things rein can do without.

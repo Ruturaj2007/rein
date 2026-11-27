@@ -1129,7 +1129,13 @@ def cmd_first_cut(args) -> int:
 
 
 def cmd_doctor(args) -> int:
-    """What this machine has, and what is missing for what."""
+    """What this machine has, and what is missing for what.
+
+    A wheel install cannot ship the Node sidecar, so doctor has to be able to
+    say what it cannot see rather than crash over it. Each row also records
+    whether the core verbs (index and render) need it, so the closing line stays
+    true whether or not something is missing.
+    """
 
     def tool(command: str, *flags: str) -> tuple[str, str]:
         found = shutil.which(command)
@@ -1144,21 +1150,28 @@ def cmd_doctor(args) -> int:
         first = ((done.stdout or done.stderr or "").strip().splitlines() or [""])[0]
         return found, first[:60]
 
-    rows: list[tuple[str, str, str]] = []
+    # name, value, state, kind, ok. "core" is required by index and render,
+    # "lane" only by the graphics lane, "info" is configuration. The summary
+    # reads `ok`, not the state string: "ok (no model cached yet)" is not the
+    # same as the row being satisfied.
+    rows: list[tuple[str, str, str, str, bool]] = []
 
     version = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
     python_ok = sys.version_info >= (3, 11)
-    rows.append(("python", version + ("" if python_ok else "  (rein needs 3.11+)"),
-                 "ok" if python_ok else "too old"))
+    rows.append(("python", version,
+                 "ok" if python_ok else "too old (rein needs 3.11+)", "core", python_ok))
     for name, flags, why in (
-        ("ffmpeg", ("-version",), "rendering"),
-        ("ffprobe", ("-version",), "reading media"),
+        ("ffmpeg", ("-version",), "render"),
+        ("ffprobe", ("-version",), "read media"),
     ):
         found, version_line = tool(name, *flags)
-        rows.append((name, found if found == "missing" else f"{found}  {version_line}",
-                     "ok" if found != "missing" else f"needed for {why}"))
+        ok = found != "missing"
+        rows.append((name, found if not ok else f"{found}  {version_line}",
+                     "ok" if ok else f"missing ({why} needs it)", "core", ok))
     node, node_line = tool("node", "--version")
-    rows.append(("node", node_line or node, "ok" if node != "missing" else "needed for graphics"))
+    node_ok = node != "missing"
+    rows.append(("node", node_line or node,
+                 "ok" if node_ok else "missing (only graphics titles need it)", "lane", node_ok))
     chrome = next(
         (
             path
@@ -1172,36 +1185,56 @@ def cmd_doctor(args) -> int:
         ),
         None,
     )
-    rows.append(("chrome", chrome or "missing", "ok" if chrome else "needed for graphics"))
+    rows.append(("chrome", chrome or "missing",
+                 "ok" if chrome else "missing (only graphics titles need it)", "lane", bool(chrome)))
 
     sidecar = graphics_project()
     have_sidecar = (sidecar / "package.json").exists()
     have_remotion = (sidecar / "node_modules" / ".bin" / "remotion").exists()
     if not have_sidecar:
+        # expected in a wheel: the sidecar is a Node project, built from source
         rows.append((
             "sidecar",
-            "not in this install",
-            "needed for graphics: clone the repository and set REIN_GRAPHICS_DIR",
+            "not shipped in the wheel",
+            "clone the repository, npm install in its graphics/ folder, set REIN_GRAPHICS_DIR",
+            "lane",
+            False,
         ))
     else:
         rows.append((
             "sidecar",
             str(sidecar),
             "ok" if have_remotion else "run: cd there and npm install",
+            "lane",
+            have_remotion,
         ))
 
+    # The library and the model are two different things: `rein index` imports
+    # faster-whisper, and downloads a model only when the cache has none. Report
+    # the import, not the presence of some unrelated whisper download.
+    try:
+        import faster_whisper
+    except Exception:  # a broken install must not take doctor down with it
+        have_lib, lib = False, ""
+    else:
+        have_lib, lib = True, getattr(faster_whisper, "__version__", "installed")
     models = Path.home() / ".cache" / "huggingface" / "hub"
     local = sorted(
         entry.name.replace("models--", "").replace("--", "/")
-        for entry in models.glob("models--*whisper*")
+        for entry in models.glob("models--*faster-whisper*")
     ) if models.exists() else []
-    rows.append(
-        (
+    if not have_lib:
+        rows.append((
             "whisper",
-            ", ".join(local) if local else "no model downloaded yet",
-            "ok" if local else "the first `rein index` downloads about 460 MB",
-        )
-    )
+            "faster-whisper not installed",
+            "missing (index needs it: pip install faster-whisper)",
+            "core",
+            False,
+        ))
+    else:
+        value = f"faster-whisper {lib}"
+        value += ("  " + ", ".join(local)) if local else "  (first `rein index` downloads about 460 MB)"
+        rows.append(("whisper", value, "ok", "core", True))
 
     key_names = ("REIN_API_KEY", "TOKENHARBOR_API_KEY")
     key = next((os.environ.get(name) for name in key_names if os.environ.get(name)), "")
@@ -1221,17 +1254,22 @@ def cmd_doctor(args) -> int:
             "agent key",
             "set" if key else "not set",
             "ok" if key else "`rein agent` needs REIN_API_KEY (any OpenAI-compatible provider)",
+            "info",
+            bool(key),
         )
     )
 
-    width = max(len(name) for name, _, _ in rows)
-    for name, value, state in rows:
+    width = max(len(name) for name, *_ in rows)
+    for name, value, state, _, _ in rows:
         print(f"{name:<{width}}  {value:<70}  {state}")
     print()
-    blocking = [name for name, _, state in rows if state.startswith("needed")]
-    if blocking:
-        print(f"rein can index and render without: {', '.join(blocking)}")
-    else:
+    core_missing = [name for name, _, _, kind, ok in rows if kind == "core" and not ok]
+    lane_missing = [name for name, _, _, kind, ok in rows if kind == "lane" and not ok]
+    if core_missing:
+        print(f"missing, and needed to index or render: {', '.join(core_missing)}")
+    if lane_missing:
+        print(f"rein can index and render without: {', '.join(lane_missing)}")
+    if not core_missing and not lane_missing:
         print("this machine can do everything rein does")
     return 0
 

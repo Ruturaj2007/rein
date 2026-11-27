@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -135,6 +136,41 @@ def test_doctor_survives_no_project_at_all(capsys):
     printed = capsys.readouterr().out
     for row in ("python", "ffmpeg", "ffprobe", "node", "chrome", "whisper", "agent key"):
         assert row in printed
+
+
+def test_doctor_says_what_it_cannot_see(capsys, monkeypatch):
+    # a wheel install has no Node sidecar: doctor must name that, not crash, and
+    # not present it as merely unconfigured when it is not shipped at all
+    monkeypatch.setattr(cli, "graphics_project", lambda: Path("/nonexistent/graphics"))
+    assert cli.cmd_doctor(argparse.Namespace(project=None)) == 0
+    printed = capsys.readouterr().out
+    assert "sidecar" in printed
+    assert "not shipped in the wheel" in printed
+    assert "rein can index and render without: sidecar" in printed
+
+
+def test_doctor_never_claims_render_works_without_ffmpeg(capsys, monkeypatch):
+    # ffmpeg and ffprobe stop index and render; the summary must say so, not list
+    # them among the things rein can do without
+    real_which = cli.shutil.which
+    monkeypatch.setattr(
+        cli.shutil, "which",
+        lambda name: None if name in ("ffmpeg", "ffprobe") else real_which(name),
+    )
+    assert cli.cmd_doctor(argparse.Namespace(project=None)) == 0
+    printed = capsys.readouterr().out
+    assert "needed to index or render: ffmpeg, ffprobe" in printed
+    assert "render without: ffmpeg" not in printed
+
+
+def test_doctor_reports_a_missing_whisper_library(capsys, monkeypatch):
+    # faster-whisper is what `rein index` imports; a cached model without the
+    # library still cannot index, and doctor must say exactly that
+    monkeypatch.setitem(sys.modules, "faster_whisper", None)
+    assert cli.cmd_doctor(argparse.Namespace(project=None)) == 0
+    printed = capsys.readouterr().out
+    assert "faster-whisper not installed" in printed
+    assert "needed to index or render: whisper" in printed
 
 
 def test_validate_and_inspect_from_the_cli(tmp_path, capsys):
