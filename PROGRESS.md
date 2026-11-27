@@ -151,7 +151,7 @@ Folded into the tracks that own the artefact: old item 8
       (undo, the preview activity panel, the tests that assert record counts)
       tolerate the new record kind, or the design says plainly why they cannot.
 
-- [ ] **12. The audit cursor's filename does not exist.** Both verifier prompts
+- [x] **12. The audit cursor's filename does not exist.** Both verifier prompts
       and `PROGRESS.md` (the shift section) name
       `~/.hermes/state/rein-verified-sha`; the only file on disk is
       `~/.hermes/state/rein-verified.sha.tmp` (41 bytes, written 2026-11-27
@@ -161,6 +161,9 @@ Folded into the tracks that own the artefact: old item 8
       rein-verified-sha` matches `PROGRESS.md` and both jobs in
       `~/.hermes/cron/jobs.json`. Acceptance: one canonical path that every audit
       run writes and both verifiers read, and the stray `.tmp` gone.
+      **Closed 2026-11-28:** the 20:30 audit wrote the canonical
+      `rein-verified-sha` (`c3ded27c5a12…`), and the stray `.tmp` is deleted.
+      The 04:40 verifier now starts from a real baseline.
 
 - [ ] **13. The nightshift wake guard is written but not loaded.**
       `~/Library/LaunchAgents/com.ruturaj.rein.nightshift.plist` exists
