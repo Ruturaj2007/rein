@@ -154,7 +154,7 @@ The system prompt states: never invent timestamps or ids; read before editing; p
 
 Loop-level errors: `NO_API_KEY`, `API_UNREACHABLE`, `API_ERROR` (HTTP status and first 500 bytes), `API_BAD_RESPONSE`, `BAD_JSON` (tool arguments did not parse), `EMPTY_RESPONSE`, `STEP_LIMIT`.
 
-Provider: any OpenAI-compatible chat-completions endpoint. Defaults are TokenHarbor (`https://tokenharbor.ai/v1`) with `deepseek-v4.1-flash`. Credentials come only from `TOKENHARBOR_API_KEY` in the environment or a gitignored `.env`; the key is never logged, stored in the project, or sent anywhere except the configured base URL.
+Provider: any OpenAI-compatible chat-completions endpoint, configured with `REIN_API_KEY`, `REIN_BASE_URL` and `REIN_MODEL`. When `REIN_BASE_URL` is unset it defaults to TokenHarbor (`https://tokenharbor.ai/v1`) with `deepseek-v4.1-flash`; `TOKENHARBOR_API_KEY` and `TOKENHARBOR_BASE_URL` remain aliases, and `--base-url` overrides the URL for one CLI run. Credentials come only from the environment or a gitignored `.env`; the key is never logged, stored in the project, or sent anywhere except the configured base URL.
 
 Approval modes in the CLI: `y` apply, `n` decline (becomes `DECLINED`), `a` apply all remaining, `q` end the session. `--auto` applies everything. Validation still runs in every mode.
 

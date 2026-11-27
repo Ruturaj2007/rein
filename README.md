@@ -143,12 +143,18 @@ and edit tools (`add_clip`, `trim_clip`, `move_clip`, `set_speed`, `set_fade`,
 `cut_fillers`, `add_comment`, `set_marker`, `undo`). Every edit tool takes anchors,
 and every edit is validated, attributed and reversible.
 
-For the built-in loop, set a key and a model:
+For the built-in loop, point it at any OpenAI-compatible provider:
 
 ```sh
-TOKENHARBOR_API_KEY=…            # read from the environment or a gitignored .env
-REIN_MODEL=deepseek-v4.1-flash   # any OpenAI-compatible endpoint
+REIN_API_KEY=…                   # read from the environment or a gitignored .env
+REIN_BASE_URL=https://api.openai.com/v1
+REIN_MODEL=gpt-4o-mini
 ```
+
+Without `REIN_BASE_URL` it uses TokenHarbor (`https://tokenharbor.ai/v1`) with
+`deepseek-v4.1-flash`. `TOKENHARBOR_API_KEY` and `TOKENHARBOR_BASE_URL` still
+work as aliases of the two `REIN_*` values, and `rein agent --base-url` overrides
+the URL for one run.
 
 ## The editor
 

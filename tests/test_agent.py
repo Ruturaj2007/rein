@@ -1,10 +1,11 @@
 import json
+import os
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from rein.agent import ToolCall, Turn, run_agent
+from rein.agent import OpenAIClient, ToolCall, Turn, run_agent
 from rein.media import MediaProbe
 from rein.models import Project
 from rein.session import read_log
@@ -18,6 +19,64 @@ PROBES = {
 
 def fake_probe(path: Path) -> MediaProbe:
     return PROBES[Path(path).name]
+
+
+@pytest.fixture
+def clean_provider_env(tmp_path, monkeypatch):
+    for name in (
+        "REIN_API_KEY",
+        "REIN_BASE_URL",
+        "REIN_MODEL",
+        "TOKENHARBOR_API_KEY",
+        "TOKENHARBOR_BASE_URL",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.chdir(tmp_path)
+    return tmp_path
+
+
+def test_client_takes_any_custom_provider_from_env(clean_provider_env, monkeypatch):
+    monkeypatch.setenv("REIN_API_KEY", "sk-custom")
+    monkeypatch.setenv("REIN_BASE_URL", "https://api.example.com/v1/")
+    monkeypatch.setenv("REIN_MODEL", "custom-model")
+    client = OpenAIClient.from_env(clean_provider_env)
+    assert client.api_key == "sk-custom"
+    assert client.base_url == "https://api.example.com/v1"
+    assert client.model == "custom-model"
+
+
+def test_dot_env_edit_applies_without_restarting(clean_provider_env, monkeypatch):
+    env_file = clean_provider_env / ".env"
+    env_file.write_text(
+        "REIN_API_KEY=first\nREIN_BASE_URL=https://first.example.com/v1\n",
+        encoding="utf-8",
+    )
+    first = OpenAIClient.from_env(clean_provider_env)
+    env_file.write_text(
+        "REIN_API_KEY=second\nREIN_BASE_URL=https://second.example.com/v1\n",
+        encoding="utf-8",
+    )
+    second = OpenAIClient.from_env(clean_provider_env)
+    assert (first.api_key, first.base_url) == ("first", "https://first.example.com/v1")
+    assert (second.api_key, second.base_url) == (
+        "second",
+        "https://second.example.com/v1",
+    )
+    assert "REIN_API_KEY" not in os.environ
+
+
+def test_tokenharbor_env_still_works_and_base_url_override_wins(
+    clean_provider_env, monkeypatch
+):
+    monkeypatch.setenv("TOKENHARBOR_API_KEY", "thk-legacy")
+    monkeypatch.setenv("TOKENHARBOR_BASE_URL", "https://legacy.example.com/v1")
+    legacy = OpenAIClient.from_env(clean_provider_env)
+    override = OpenAIClient.from_env(
+        clean_provider_env, base_url="https://override.example.com/v1"
+    )
+    assert legacy.api_key == "thk-legacy"
+    assert legacy.base_url == "https://legacy.example.com/v1"
+    assert override.base_url == "https://override.example.com/v1"
 
 
 def make_project() -> Project:

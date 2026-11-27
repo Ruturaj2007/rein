@@ -545,7 +545,9 @@ def cmd_agent(args) -> int:
         )
         return 2
     try:
-        client = OpenAIClient.from_env(path.parent, model=args.model)
+        client = OpenAIClient.from_env(
+            path.parent, model=args.model, base_url=args.base_url
+        )
     except AgentError as exc:
         print(f"agent failed: {exc.code}: {exc.message}", file=sys.stderr)
         if exc.hint:
@@ -1201,14 +1203,16 @@ def cmd_doctor(args) -> int:
         )
     )
 
-    key = os.environ.get("TOKENHARBOR_API_KEY") or ""
+    key_names = ("REIN_API_KEY", "TOKENHARBOR_API_KEY")
+    key = next((os.environ.get(name) for name in key_names if os.environ.get(name)), "")
     env_file = Path(args.project).parent / ".env" if args.project else Path(".env")
     if not key and env_file.exists():
+        lines = env_file.read_text(encoding="utf-8").splitlines()
         key = next(
             (
                 line.split("=", 1)[1].strip()
-                for line in env_file.read_text(encoding="utf-8").splitlines()
-                if line.startswith("TOKENHARBOR_API_KEY=")
+                for line in lines
+                if line.split("=", 1)[0].strip() in key_names
             ),
             "",
         )
@@ -1216,7 +1220,7 @@ def cmd_doctor(args) -> int:
         (
             "agent key",
             "set" if key else "not set",
-            "ok" if key else "`rein agent` needs TOKENHARBOR_API_KEY",
+            "ok" if key else "`rein agent` needs REIN_API_KEY (any OpenAI-compatible provider)",
         )
     )
 
@@ -1329,6 +1333,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("prompt", nargs="+", help="what to edit, in plain language")
     p.add_argument("--auto", action="store_true", help="apply edits without asking")
     p.add_argument("--model", help="model id (default: deepseek-v4.1-flash)")
+    p.add_argument(
+        "--base-url",
+        help="OpenAI-compatible base URL (default: $REIN_BASE_URL, then TokenHarbor)",
+    )
     p.add_argument("--max-steps", type=int, default=24)
     p.add_argument("--render", action="store_true", help="render the result when done")
     p.add_argument("-o", "--output", help="render output path")

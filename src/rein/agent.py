@@ -69,20 +69,41 @@ class OpenAIClient:
         self.timeout = timeout
 
     @classmethod
-    def from_env(cls, project_dir: Path, model: str | None = None) -> OpenAIClient:
-        load_env(project_dir)
-        load_env(Path.cwd())
-        api_key = os.environ.get("TOKENHARBOR_API_KEY")
+    def from_env(
+        cls,
+        project_dir: Path,
+        model: str | None = None,
+        base_url: str | None = None,
+    ) -> OpenAIClient:
+        """Configure from the environment: any OpenAI-compatible provider.
+
+        ``REIN_API_KEY``/``REIN_BASE_URL`` win; ``TOKENHARBOR_API_KEY`` and
+        ``TOKENHARBOR_BASE_URL`` still work as aliases for existing setups.
+        """
+        # read .env without touching os.environ, so editing the file takes
+        # effect on the next run even inside the long-lived preview server
+        file_env = {**read_env(Path.cwd()), **read_env(project_dir)}
+
+        def setting(name: str) -> str | None:
+            return os.environ.get(name) or file_env.get(name)
+
+        api_key = setting("REIN_API_KEY") or setting("TOKENHARBOR_API_KEY")
         if not api_key:
             raise AgentError(
                 "NO_API_KEY",
-                "TOKENHARBOR_API_KEY is not set",
-                "export it in your shell or put TOKENHARBOR_API_KEY=... in a gitignored .env",
+                "REIN_API_KEY is not set",
+                "set REIN_API_KEY (and REIN_BASE_URL, REIN_MODEL for your provider) in your "
+                "shell or a gitignored .env; TOKENHARBOR_API_KEY still works as an alias",
             )
         return cls(
-            model=model or os.environ.get("REIN_MODEL") or DEFAULT_MODEL,
+            model=model or setting("REIN_MODEL") or DEFAULT_MODEL,
             api_key=api_key,
-            base_url=os.environ.get("TOKENHARBOR_BASE_URL", DEFAULT_BASE_URL),
+            base_url=(
+                base_url
+                or setting("REIN_BASE_URL")
+                or setting("TOKENHARBOR_BASE_URL")
+                or DEFAULT_BASE_URL
+            ),
         )
 
     def complete(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> Turn:
@@ -114,7 +135,7 @@ class OpenAIClient:
             raise AgentError(
                 "API_UNREACHABLE",
                 f"could not reach {self.base_url}: {exc.reason}",
-                "check your network and TOKENHARBOR_BASE_URL",
+                "check your network and REIN_BASE_URL",
             ) from None
         except json.JSONDecodeError as exc:
             raise AgentError("API_BAD_RESPONSE", f"model API returned invalid JSON: {exc}") from None
@@ -149,24 +170,25 @@ class OpenAIClient:
         return Turn(assistant_message=message, tool_calls=calls)
 
 
-def load_env(directory: Path) -> None:
-    """Load KEY=VALUE lines from <directory>/.env without overriding the environment."""
+def read_env(directory: Path) -> dict[str, str]:
+    """The KEY=VALUE lines of <directory>/.env, without changing the environment."""
     path = Path(directory) / ".env"
     if not path.is_file():
-        return
+        return {}
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
     except OSError:
-        return
+        return {}
+    values: dict[str, str] = {}
     for line in lines:
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
         key, _, value = line.partition("=")
         key = key.strip()
-        value = value.strip().strip("'\"")
-        if key and key not in os.environ:
-            os.environ[key] = value
+        if key:
+            values[key] = value.strip().strip("'\"")
+    return values
 
 
 def system_prompt(project_path: Path, toolbox: ToolBox) -> str:
