@@ -9,10 +9,10 @@ log it. Publishing itself needs a human: never `git tag`, never push a tag,
 never publish to PyPI, never change repo visibility. Make each step true so the
 human step becomes five minutes of clicking instead of an evening of yak-shaving.
 
-- [ ] **R1. The wheel builds and passes `twine check`.** `python -m build` into a
+- [x] **R1. The wheel builds and passes `twine check`.** `python -m build` into a
       throwaway output dir; every artefact passes `twine check`. A warning here
       is a packaging defect, not cosmetic.
-- [ ] **R2. The *built wheel* installs into a venv that is not the checkout.**
+- [x] **R2. The *built wheel* installs into a venv that is not the checkout.**
       Create the venv from `.venv/bin/python -m venv` (the project needs
       >=3.11), `pip install dist/*.whl`, and `rein --version` must print the
       version in `pyproject.toml`. An editable install is not evidence.
@@ -57,3 +57,17 @@ human step becomes five minutes of clicking instead of an evening of yak-shaving
 
 One dated line per run: which step, the command that proved it, the observed
 output that mattered.
+
+- 2026-11-27 — **R1** — `.venv/bin/python -m build --outdir /tmp/rein-dist-r1`
+  then `.venv/bin/python -m twine check --strict /tmp/rein-dist-r1/*` →
+  `rein_video-0.13.1-py3-none-any.whl: PASSED`,
+  `rein_video-0.13.1.tar.gz: PASSED`, exit 0. Not run against the repo's `dist/`,
+  which held 2026-11-06 artefacts of the same version number and is gitignored.
+- 2026-11-27 — **R2** — `rein/.venv/bin/python -m venv /tmp/rein-install-check &&
+  /tmp/rein-install-check/bin/pip install /tmp/rein-dist-r1/rein_video-0.13.1-py3-none-any.whl`
+  (deps resolved from PyPI, Python 3.14.7), then from `/tmp`:
+  `/tmp/rein-install-check/bin/rein --version` → `rein 0.13.1`, matching
+  `pyproject.toml`; `import rein` resolved to
+  `.../site-packages/rein/__init__.py`, not the checkout. `rein doctor` from that
+  install prints every row and `sidecar  not in this install` with its hint —
+  R3's subject, not yet ticked.
