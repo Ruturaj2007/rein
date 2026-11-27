@@ -38,6 +38,28 @@ from .workspace import Workspace, WorkspaceError
 
 DEFAULT_PORT = 8765
 
+# The only names a browser may use to reach this server. Comparing Origin to
+# Host proves nothing under DNS rebinding: the attacker's page resolves its own
+# hostname to 127.0.0.1, so both headers carry that same attacker-chosen name.
+# What defeats it is refusing every name the attacker can own.
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+def _host_allowed(value: str) -> bool:
+    """True when a Host header names the loopback interface, port or not."""
+    if not value:
+        return False
+    try:
+        parsed = urllib.parse.urlsplit("//" + value)
+        parsed.port  # a non-numeric or out-of-range port raises here
+    except ValueError:
+        return False
+    if "@" in parsed.netloc or parsed.path or parsed.query or parsed.fragment:
+        return False
+    hostname = parsed.hostname
+    return hostname is not None and hostname.lower() in _LOOPBACK_HOSTS
+
+
 _CONTENT_TYPES = {
     ".html": "text/html; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",
@@ -582,10 +604,13 @@ def make_handler(state: Workspace, *, classic: bool = False):
                 raise ValueError("request body is not valid JSON") from None
 
         def _cross_origin(self) -> bool:
+            host = self.headers.get("Host", "")
+            if not _host_allowed(host):
+                return True
             origin = self.headers.get("Origin")
             if not origin:
                 return False
-            return urllib.parse.urlparse(origin).netloc != self.headers.get("Host", "")
+            return urllib.parse.urlparse(origin).netloc != host
 
         def _guarded_payload(self) -> dict[str, Any] | None:
             if self._cross_origin():

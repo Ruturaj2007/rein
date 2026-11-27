@@ -3,6 +3,7 @@ import subprocess
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -432,6 +433,78 @@ def test_edit_endpoint_rejects_other_origins(server, project_path):
     )
     assert status == 403
     assert project_path.read_text() == before
+
+
+def test_rebind_request_cannot_edit(server, project_path):
+    """Under DNS rebinding Origin and Host agree; only the Host allowlist holds."""
+    before = project_path.read_text()
+    status, _result = post(
+        server,
+        "/api/edit",
+        {"op": "trim_clip", "args": {"track": "v1", "clip_id": "c1", "source_out": "0.5s"}},
+        headers={"Host": "evil.example", "Origin": "http://evil.example"},
+    )
+    assert status == 403
+    assert project_path.read_text() == before
+
+
+def test_rebind_request_cannot_post_payload(server, project_path):
+    before = project_path.read_text()
+    status, _result = post(
+        server,
+        "/api/cut",
+        {"what": "silences", "track": "v1"},
+        headers={"Host": "evil.example", "Origin": "http://evil.example"},
+    )
+    assert status == 403
+    assert project_path.read_text() == before
+
+
+def test_loopback_host_header_still_edits(server, project_path):
+    host = urllib.parse.urlsplit(server).netloc
+    status, result = post(
+        server,
+        "/api/edit",
+        {"op": "trim_clip", "args": {"track": "v1", "clip_id": "c1", "source_out": "0.5s"}},
+        headers={"Host": host, "Origin": f"http://{host}"},
+    )
+    assert status == 200, result
+    assert json.loads(project_path.read_text())["tracks"][0]["clips"][0]["source_out"] == "0.5s"
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "127.0.0.1",
+        "127.0.0.1:8765",
+        "localhost",
+        "localhost:8901",
+        "LOCALHOST:8901",
+        "[::1]",
+        "[::1]:8765",
+    ],
+)
+def test_host_allowlist_accepts_loopback_names(value):
+    assert preview._host_allowed(value)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "",
+        "evil.example",
+        "evil.example:8765",
+        "127.0.0.1.evil.example",
+        "evil.example@127.0.0.1",
+        "127.0.0.1:notaport",
+        "127.0.0.1:99999",
+        "127.0.0.1/path",
+        "0.0.0.0",
+        "[::]",
+    ],
+)
+def test_host_allowlist_rejects_other_names(value):
+    assert not preview._host_allowed(value)
 
 
 def test_undo_endpoint_restores_last_edit(server, project_path):

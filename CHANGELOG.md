@@ -30,6 +30,11 @@ fix.
 
 ### Fixed
 
+- **The preview server trusted any `Host` header.** The cross-origin check
+  compared `Origin` to `Host`, which under DNS rebinding are both chosen by the
+  attacker's page, so the comparison passed and a public site could edit a local
+  project. POST routes now require `Host` to be `127.0.0.1`, `localhost` or
+  `[::1]` (any port) before anything else is looked at.
 - `scripts/bump-version.py` now writes `app/src-tauri/Cargo.toml`. It was the
   fifth place the version lives, and missing it stamped the built `.app` with
   0.12.2 while its DMG was named after the new tag.

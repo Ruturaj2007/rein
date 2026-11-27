@@ -27,7 +27,7 @@ working here are `docs/agent-rules.md`.
 
 ## Queue
 
-- [ ] **1. Close the DNS-rebinding hole in the preview server.** `_cross_origin`
+- [x] **1. Close the DNS-rebinding hole in the preview server.** `_cross_origin`
       (`src/rein/preview.py:584`) compares the `Origin` netloc to the `Host`
       header — under DNS rebinding both are attacker-controlled, so the check
       passes. Add a `Host` allowlist (`127.0.0.1`, `localhost`, `[::1]`, with any
@@ -92,6 +92,14 @@ working here are `docs/agent-rules.md`.
 
 Newest first. One line per run: date — item — what landed — verification.
 
+- 2026-11-27 — item 1 — preview POST routes now require a loopback `Host`
+  (`127.0.0.1`, `localhost`, `[::1]`, any port) before `_cross_origin` looks at
+  `Origin`, closing the DNS-rebinding edit hole; 20 new tests (7 marginal, 10
+  rejections, rebind 403 on edit and `/api/cut`, normal loopback edit 200) —
+  suite green at 418 passed, 1 skipped in 49.6s, same under
+  `env -u REIN_API_KEY -u TOKENHARBOR_API_KEY`; old code demonstrably returned
+  200 for the rebind request; real `rein preview` on synthetic footage gave 403
+  for `Host: evil.example` on both routes and 200 for ordinary edits.
 - 2026-11-27 — baseline — committed three days of uncommitted work (provider-
   agnostic agent config, caption/VTT fixes, `add_clip` index validation) and
   recorded `PROJECT_STRATEGY.md`; suite green at 398 passed, 1 skipped in 49s.
