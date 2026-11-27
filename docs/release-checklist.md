@@ -1,0 +1,52 @@
+# Release checklist
+
+The strategy audit scored distribution **3/10**: the repo is private, `pip install
+rein-video` returns 404, and nobody but you has ever run it. Every other score is
+7–9. This file is the night work that moves the 3.
+
+Advance **one** unchecked step per night, prove it with real output, tick it, and
+log it. Publishing itself needs a human: never `git tag`, never push a tag,
+never publish to PyPI, never change repo visibility. Make each step true so the
+human step becomes five minutes of clicking instead of an evening of yak-shaving.
+
+- [ ] **R1. The wheel builds and passes `twine check`.** `python -m build` into a
+      throwaway output dir; every artefact passes `twine check`. A warning here
+      is a packaging defect, not cosmetic.
+- [ ] **R2. The *built wheel* installs into a venv that is not the checkout.**
+      Create the venv from `.venv/bin/python -m venv` (the project needs
+      >=3.11), `pip install dist/*.whl`, and `rein --version` must print the
+      version in `pyproject.toml`. An editable install is not evidence.
+- [ ] **R3. `rein doctor` runs clean from that install.** No traceback, and it
+      tells the truth about the graphics sidecar (absent in a wheel) and the
+      Whisper extra. Whatever it cannot see, it must say it cannot see.
+- [ ] **R4. `scripts/verify-install.sh` reproduces R1–R3 in one command.** Green
+      from the repo root, prints every command it ran, exits non-zero on the
+      first failure.
+- [ ] **R5. The sdist is complete.** Unpack it in a temp dir and check every path
+      the README links to exists (CHANGELOG, CONTRIBUTING, SECURITY, `docs/*.md`,
+      LICENSE). A packager who gets a sdist that points at missing files is a
+      lost user.
+- [ ] **R6. Version consistency is checkable, not remembered.**
+      `scripts/bump-version.py` gains a `--check` that compares the five places
+      that name the version and fails on drift; CI or `verify-install.sh` runs
+      it.
+- [ ] **R7. `docs/release.md` is a copy-pasteable human script.** Exact commands
+      for the steps only the owner can do (PyPI account + pending trusted
+      publisher, `gh variable set PUBLISH_TO_PYPI`, tag, push), no placeholders,
+      no "configure as appropriate". Someone should be able to follow it at 1am.
+- [ ] **R8. Each release-workflow step that can run outside Actions has been run
+      outside Actions**, with the result recorded in `docs/release.md`. The
+      pipeline has never executed the publish job; the first time should not be
+      the real time.
+- [ ] **R9. The README's first command block works verbatim on a clean shell**
+      with no checkout: `pip install rein-video`, `rein doctor`, one real verb.
+      Until PyPI exists, prove the block with a local wheel path and say which
+      line changes when it publishes.
+- [ ] **R10. `rein demo` works from the installed wheel**, not just the
+      checkout — the graphics sidecar is not in the wheel, so prove what a
+      wheel install can and cannot do.
+
+## Log
+
+One dated line per run: which step, the command that proved it, the observed
+output that mattered.

@@ -23,16 +23,26 @@ one writer at a time:
 | IST | job | id | model |
 |---|---|---|---|
 | 00:10 | rein build 1 | `084cea1e230d` | `deepseek-v4.1-flash-1017` |
-| 01:40 | rein build 2 | `34bc6eacf6e0` | same |
-| 03:10 | rein build 3 | `11fec60cb3fc` | same |
+| 01:40 | rein release | `34bc6eacf6e0` | same — `docs/release-checklist.md` |
+| 03:10 | rein proof | `11fec60cb3fc` | same — `docs/proof-checklist.md` |
 | 04:40 | rein verifier | `7a08a1756274` | `claude-haiku-5.5` — different family on purpose |
 | Sun 09:00 | rein weekly review | `7a4d5614cadb` | default |
 
-**Why this shape.** The failure mode of many agents on one repo is not too little
-output, it is plausible work nobody checked. So the builders run in sequence and
-each one takes the next item; the verifier runs last, on a *different model
-family*, may `git revert` a commit whose test was weakened or whose claim is
-false, and files the rest as new queue items. It does not fix forward at 5am.
+**Three tracks, not three builders.** The first version ran the same builder
+three times: one job with a repeat count. That reads as activity while the
+project's actual death condition — a good private repo nobody can install —
+stays untouched, and it trips the strategy's own warning sign (≥5 consecutive
+commits that are not release or proof work) by night two. The tracks are now:
+
+- **build** (00:10) — the repair queue in this file.
+- **release** (01:40) — `docs/release-checklist.md`: make "a stranger could
+  install this today" true *and provable*, without publishing anything.
+- **proof** (03:10) — `docs/proof-checklist.md`: the e2e smoke, the re-shootable
+  demo, the cost numbers, so the thesis is showable the day footage arrives.
+
+Different files, sequential, one step per night each. The verifier runs last on
+a *different model family* and may `git revert` a commit whose test was weakened
+or whose claim is false. It does not fix forward at 5am.
 
 **Mechanics, not good intentions.**
 

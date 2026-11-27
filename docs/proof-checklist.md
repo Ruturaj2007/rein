@@ -1,0 +1,44 @@
+# Proof checklist
+
+The load-bearing claim of this project — *an agent can cut a long real recording
+and every edit is refused, attributed or reversed* — has never been tested on
+real footage. The suite fakes media through `probe_fn`, so a green run coexists
+with an unproven thesis. This file is the night work that produces the evidence
+and the assets, so that when footage exists the numbers are generated, not
+estimated.
+
+The footage itself is a human dependency (see `PROGRESS.md`, B3). Everything
+below must work *without* it: synthetic where possible, scripted either way.
+
+Advance **one** unchecked step per night, prove it with real output (an artefact
+you can point at, not a message), tick it, and log it.
+
+- [ ] **P1. `scripts/long-footage-report.py`.** Give it a project directory and
+      it prints: media duration and fps, index wall-clock, edits proposed /
+      accepted / rejected / reversed read from `.rein/ops.jsonl`, render
+      wall-clock, and the `look --file` verdict. Run it on a synthetic project
+      to prove the counts are right.
+- [ ] **P2. `scripts/smoke-e2e.sh`.** One command from a clean state: build a
+      synthetic clip with ffmpeg, `rein new`, a few anchored edits, `rein
+      render`, `rein look --file`. Exits non-zero if the artefact is wrong
+      (missing picture, frozen span, missing audio), not merely if a command
+      failed. This is the script that proves the pipeline to a stranger.
+- [ ] **P3. A scripted 60-second demo capture.** `scripts/demo-capture.sh`
+      drives a real edit end to end and writes an MP4 plus a contact sheet, so
+      it can be re-shot after any change instead of hand-recorded once. OpenFilm
+      has a launch video; this repo has none.
+- [ ] **P4. `docs/demo.md`.** What the 60 seconds shows, the exact commands that
+      produced it, and the numbers from P1 attached. A video without the numbers
+      is marketing; the numbers are the claim.
+- [ ] **P5. The first-five-minutes path.** From `pip install` (or a local wheel)
+      to a rendered cut, written as commands that were actually run in order,
+      with every friction point named where it occurs. This is the document that
+      decides whether a stranger converts.
+- [ ] **P6. Baseline cost numbers.** Index time per minute of footage, render
+      time per minute of output, on a known synthetic project, recorded in
+      `docs/index.md` or the report script's output. A long-footage claim without
+      a baseline cannot be called fast or slow.
+
+## Log
+
+One dated line per run: which step, the artefact path, the measured numbers.
