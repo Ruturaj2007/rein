@@ -1,0 +1,98 @@
+# PROGRESS — the daily queue
+
+rein is a solo project with a real problem: it moves in bursts and then stops for
+weeks. This file is the fix. One item per day, taken from the top, finished and
+verified. The roadmap behind it is `PROJECT_STRATEGY.md`; the rules for an agent
+working here are `docs/agent-rules.md`.
+
+**How a run goes:** read this file, take the **first unchecked item that is not
+`[BLOCKED]`**, do only that, prove it, commit, tick it, append a line to the log.
+
+- A run that lands one verified item beats a run that plans five.
+- If the item is bigger than a session, land the smallest complete slice and add
+  the remainder to the queue as a new item — never leave `main` half-changed.
+- Nothing gets tagged, published to PyPI, or force-pushed by an agent.
+- `## Blocked on Ruturaj` is not a to-do list for an agent. It is the part only a
+  human can do, and it is where the project actually stalls.
+
+## Blocked on Ruturaj
+
+| # | Blocked item | Why it is the bottleneck |
+|---|---|---|
+| B1 | Make the repository public | 30 minutes, blocks every other metric; needs his decision |
+| B2 | PyPI account + pending trusted publisher for `rein-video` | Needs a human with 2FA |
+| B3 | One real ≥20-minute recording, with permission to publish results | The thesis is unproven on the footage class it targets |
+| B4 | Three conversations with people who edit talking footage | Never done once; the missing skill |
+| B5 | Answer in writing: product with users, or craft artifact? | Decides M4 onward |
+
+## Queue
+
+- [ ] **1. Close the DNS-rebinding hole in the preview server.** `_cross_origin`
+      (`src/rein/preview.py:584`) compares the `Origin` netloc to the `Host`
+      header — under DNS rebinding both are attacker-controlled, so the check
+      passes. Add a `Host` allowlist (`127.0.0.1`, `localhost`, `[::1]`, with any
+      port) enforced in `_cross_origin` for the POST/edit routes. Tests in
+      `tests/test_preview.py`: a rebind-shaped request (`Host: evil.example`,
+      matching `Origin`) gets 403 on both a payload route and the edit route,
+      and an ordinary `127.0.0.1` request still gets through.
+- [ ] **2. Make `faster-whisper` an optional extra.** Move it out of
+      `dependencies` into `[project.optional-dependencies] index`
+      (`pip install "rein-video[index]"`), keep the lazy import in
+      `indexer._model()`, and raise one actionable error when it is missing.
+      `rein doctor` reports the extra. Acceptance: a test proves the base
+      package imports and every non-index verb works with the extra absent, and
+      the missing-extra error names the exact pip command.
+- [ ] **3. Give the four most likely first-run failures an actionable
+      sentence.** No `ffmpeg` on PATH, no `REIN_API_KEY`, no model downloaded
+      yet, project path that is not a project. Each must say what to do next,
+      not print a traceback. Acceptance: one test per code, asserted by code.
+- [ ] **4. Explain the 36-minute CI job.** One Ubuntu matrix job has taken ~35
+      minutes with every step green while peers take ~1 minute. Measure
+      (`.venv/bin/python -m pytest -q --durations=15`), read
+      `.github/workflows/ci.yml` for the apt/ffmpeg step, and either fix it
+      (cache, pin, drop the redundant install) or write the cause in
+      `docs/ci.md`. Acceptance: a stated cause, plus a commit that fixes or
+      documents it.
+- [ ] **5. Write the three missing op tests.** `remove_media` (including its
+      inverse — a destructive op with no inverse test), `remove_track`,
+      `set_markers`. Acceptance: each op named in a test, `add`/`remove`
+      round-trips through the inverse, and the suite count rises.
+- [ ] **6. Guard against a stale `app_dist`.** The served editor is a committed
+      build (`src/rein/app_dist/`), so a `app/src` change without
+      `npm run build` ships a stale UI — it has already happened once.
+      `rein doctor` should warn when `app/src` is newer than the bundle, and CI
+      should fail on it. Acceptance: a test or CI check that fails on a
+      deliberately touched `app/src` file.
+- [ ] **7. Add `rein prune`.** Undoing an import leaves the copied file in
+      `assets/` forever. `rein prune P` reports unreferenced assets;
+      `--yes` deletes them. Acceptance: tests with a synthetic project
+      (referenced file survives, orphan is listed then removed).
+- [ ] **8. `scripts/verify-install.sh`.** Build a wheel, install it into a
+      throwaway venv made from the project interpreter, run `rein --version`
+      and one real verb. This is the only proof that the README's first command
+      works. Acceptance: the script runs green from the repo root and prints the
+      commands it ran.
+- [ ] **9. `docs/agents.md` — the MCP door.** Document `rein mcp` as the
+      reversible-edit layer for other agents (config snippet plus a working
+      example that opens a project, makes one edit, undoes it, renders). If a
+      documented Python entry point does not exist, say CLI/MCP only rather than
+      inventing an API. Acceptance: every command in the doc was run once.
+- [ ] **10. `scripts/long-footage-report.py`.** One command that takes a project
+      and prints the numbers the proof needs: index wall-clock, edits
+      proposed/accepted/rejected/reversed from `.rein/ops.jsonl`, render time,
+      and the `look --file` verdict. So when the footage arrives the report is
+      produced, not estimated. Acceptance: runs on a synthetic project and
+      prints sane counts.
+- [ ] **11. Record the 60-second demo.** A screen capture of a real edit in the
+      preview editor, scripted so it can be re-shot. OpenFilm's README has a
+      launch video; the README here has none. Acceptance: an MP4 committed (or
+      linked) with the exact commands used to produce it.
+
+## Log
+
+Newest first. One line per run: date — item — what landed — verification.
+
+- 2026-11-27 — baseline — committed three days of uncommitted work (provider-
+  agnostic agent config, caption/VTT fixes, `add_clip` index validation) and
+  recorded `PROJECT_STRATEGY.md`; suite green at 398 passed, 1 skipped in 49s.
+  Created this queue and the daily/weekly cron jobs.
