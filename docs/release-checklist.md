@@ -45,6 +45,13 @@ human step becomes five minutes of clicking instead of an evening of yak-shaving
 - [ ] **R10. `rein demo` works from the installed wheel**, not just the
       checkout — the graphics sidecar is not in the wheel, so prove what a
       wheel install can and cannot do.
+- [ ] **R11. The next version number is applied in all five places.** Ask the
+      owner for the number in the report; do not invent one. Then
+      `python3 scripts/bump-version.py X.Y.Z`, `--check` passes, a freshly built
+      wheel reports that version from a clean venv, and the CHANGELOG's
+      `[Unreleased]` section becomes that version's section with a date. The
+      code currently runs ahead of the last tag, which is how a release ends up
+      labelled with the wrong number — it already happened once.
 
 ## Log
 
