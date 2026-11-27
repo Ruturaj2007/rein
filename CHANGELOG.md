@@ -28,6 +28,15 @@ fix.
   Rust, builds the frontend the shell points at, bundles `Rein.app` unsigned, and
   attaches it to the release beside the wheel and the sdist.
 
+### Changed
+
+- **`faster-whisper` is an optional `index` extra.** A plain `pip install
+  rein-video` no longer pulls in CTranslate2 and a 460 MB model download for
+  verbs that never transcribe; `pip install "rein-video[index]"` adds it. A base
+  install imports, edits, renders and serves, and `rein index` fails with one
+  actionable line naming that command — and `rein doctor` says the same — rather
+  than an ImportError from deep inside the indexer.
+
 ### Fixed
 
 - **The preview server trusted any `Host` header.** The cross-origin check

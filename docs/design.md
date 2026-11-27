@@ -23,7 +23,7 @@ python3 -m venv .venv
 .venv/bin/pip install -e ".[dev]"
 ```
 
-Requires `ffmpeg` and `ffprobe` on PATH. Media paths in a project file are relative to the project file. `rein index` downloads a Whisper model (`small.en`, about 460 MB) on first use; override with `REIN_WHISPER_MODEL`. The eval-gate tests also need macOS `say`.
+Requires `ffmpeg` and `ffprobe` on PATH. Media paths in a project file are relative to the project file. Transcription is the `index` extra (`pip install "rein-video[index]"`): `rein index` needs it, edits, render and preview do not. `rein index` downloads a Whisper model (`small.en`, about 460 MB) on first use; override with `REIN_WHISPER_MODEL`. The eval-gate tests also need macOS `say`.
 
 Procedural graphics need Node 18+ and a Chrome/Chromium install, and the sidecar's dependencies installed once:
 

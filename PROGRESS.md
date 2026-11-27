@@ -93,7 +93,7 @@ or whose claim is false. It does not fix forward at 5am.
       `tests/test_preview.py`: a rebind-shaped request (`Host: evil.example`,
       matching `Origin`) gets 403 on both a payload route and the edit route,
       and an ordinary `127.0.0.1` request still gets through.
-- [ ] **2. Make `faster-whisper` an optional extra.** Move it out of
+- [x] **2. Make `faster-whisper` an optional extra.** Move it out of
       `dependencies` into `[project.optional-dependencies] index`
       (`pip install "rein-video[index]"`), keep the lazy import in
       `indexer._model()`, and raise one actionable error when it is missing.
@@ -236,6 +236,18 @@ Audit runs, newest first: cursor — what was checked, verdict plus evidence.
 
 Newest first. One line per run: date — item — what landed — verification.
 
+- 2026-11-28 — item 2 — `faster-whisper` moved out of `dependencies` into the
+  `index` extra (`pip install "rein-video[index]"`, `dev` keeps it for the
+  eval-gate tests), the lazy import in `indexer._get_model()` kept and its error
+  rewritten to name that command, and `rein doctor`'s whisper row now says the
+  row is that extra. Proved from the built artefact: wheel METADATA lists only
+  pydantic/numpy/pillow plus `Requires-Dist: faster-whisper; extra == "index"`;
+  a fresh venv from the wheel has no `faster_whisper` (ModuleNotFoundError) yet
+  `rein new`, `validate`, `inspect`, `render` and `look --file` all pass on a 4s
+  synthetic take (`look` OK, -21.8 LUFS); `rein index` exits 1 with
+  `pip install "rein-video[index]"` and no traceback. Suite 425 passed, 1 skipped
+  in 39.2s, same under `env -u REIN_API_KEY -u TOKENHARBOR_API_KEY`; 4 new tests
+  in `tests/test_index_extra.py`.
 - 2026-11-27 — item 1 — preview POST routes now require a loopback `Host`
   (`127.0.0.1`, `localhost`, `[::1]`, any port) before `_cross_origin` looks at
   `Origin`, closing the DNS-rebinding edit hole; 20 new tests (7 marginal, 10

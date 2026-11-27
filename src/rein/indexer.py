@@ -431,9 +431,13 @@ def _get_model():
     try:
         from faster_whisper import WhisperModel
     except ImportError as exc:
+        # Transcription is the `index` extra, so a plain `pip install rein-video`
+        # reaches this line on first index. Say what to install rather than what
+        # module was missing: the module name is not something a user can act on.
         raise IndexBuildError(
-            "faster-whisper is not installed; run `pip install -e .` "
-            "or `pip install faster-whisper`"
+            "transcription needs the optional `index` extra: "
+            'pip install "rein-video[index]" '
+            '(from a checkout: pip install -e ".[index]")'
         ) from exc
     name = model_name()
     device = os.environ.get("REIN_WHISPER_DEVICE", "cpu")

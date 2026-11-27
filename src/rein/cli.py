@@ -1226,8 +1226,8 @@ def cmd_doctor(args) -> int:
     if not have_lib:
         rows.append((
             "whisper",
-            "faster-whisper not installed",
-            "missing (index needs it: pip install faster-whisper)",
+            "faster-whisper not installed (optional `index` extra)",
+            'missing (index needs it: pip install "rein-video[index]")',
             "core",
             False,
         ))

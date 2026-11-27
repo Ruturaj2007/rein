@@ -16,7 +16,7 @@ ops through the same validation, so nothing is ever silently lost.
 Both are screenshots of the running app, not renders.
 
 ```sh
-pip install rein-video          # the command is still `rein`
+pip install "rein-video[index]"   # the command is still `rein`; [index] adds transcription
 
 rein new my-film --media take-a.mp4 take-b.mp4 music.wav
 rein index my-film/project.json
@@ -64,6 +64,17 @@ op grammar and the log as a contract; `docs/index.md` has the index schema.
 pip install rein-video
 rein preview                    # the editor: start screen, import, timeline
 ```
+
+`rein index` — and with it transcript anchors, captions, `tighten` and the
+digest's transcript search — needs the transcription extra:
+
+```sh
+pip install "rein-video[index]"
+```
+
+Everything else (projects, imports, cuts, edits, render, preview, the editor)
+works without it, and `rein index` on a base install fails with that exact
+command rather than an ImportError.
 
 On macOS there is also an app: `Rein_<version>_<arch>.app.zip` (or the `.dmg`)
 on the [releases page](https://github.com/Ruturaj2007/rein/releases). It is a

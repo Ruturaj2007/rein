@@ -37,13 +37,18 @@ classifiers = [
 ]
 dependencies = [
   "pydantic>=2.9",
-  "faster-whisper>=1.1",
   "numpy>=1.26",
   "pillow>=10",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+# Transcription is a CTranslate2 runtime plus a 460 MB model download that most
+# verbs never touch (new, edits, render, preview, the editor), so it is an extra
+# rather than a dependency: `pip install "rein-video[index]"`. An install without
+# it still imports, edits, renders and serves; only `rein index` refuses, and it
+# names this extra when it does.
+index = ["faster-whisper>=1.1"]
+dev = ["pytest>=8", "faster-whisper>=1.1"]
 
 [project.scripts]
 rein = "rein.cli:main"
