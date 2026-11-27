@@ -13,7 +13,7 @@ below must work *without* it: synthetic where possible, scripted either way.
 Advance **one** unchecked step per night, prove it with real output (an artefact
 you can point at, not a message), tick it, and log it.
 
-- [ ] **P1. `scripts/long-footage-report.py`.** Give it a project directory and
+- [x] **P1. `scripts/long-footage-report.py`.** Give it a project directory and
       it prints: media duration and fps, index wall-clock, edits proposed /
       accepted / rejected / reversed read from `.rein/ops.jsonl`, render
       wall-clock, and the `look --file` verdict. Run it on a synthetic project
@@ -41,4 +41,4 @@ you can point at, not a message), tick it, and log it.
 
 ## Log
 
-One dated line per run: which step, the artefact path, the measured numbers.
+2026-11-27 P1 — `scripts/long-footage-report.py` (+ `--prove`), proven on a synthetic 15s/3-clip film: 7 proposals → 5 accepted, 1 reversed, 4 live, 2 refused (DECLINED, NO_CLIP), all counts asserted against by construction; index 7.7–12.7s for 15s of footage (1.2–2.0x realtime), render 1.3–1.6s for a 13s cut (8–10x realtime), `look --file` clean at −22.1 LUFS. Negative paths fire: `-t 8` truncation → DURATION_DRIFT, exit 1; journal missing one landed edit → MISMATCH, exit 1. Artefact: the temp dir `--prove` prints (`film/.rein/report/out.mp4`). Finding: refusals are persisted nowhere in rein, so `--attempts` (a driver-written journal) is the only way to count them; ops.jsonl alone reports "not recorded" rather than a false zero.
