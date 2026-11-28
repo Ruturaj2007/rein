@@ -75,6 +75,13 @@ DEMO_PROJECT = """{
 """
 
 
+# The external programs rein shells out to for the picture. A FileNotFoundError
+# naming one of these means "not installed", not "a file is missing", and the CLI
+# must say the former rather than print a traceback. node/npm already carry a
+# GraphicError hint of their own, so only the ffmpeg pair is listed here.
+_EXTERNAL_TOOLS = frozenset({"ffmpeg", "ffprobe"})
+
+
 def _print_report(report: Report) -> None:
     for issue in report.issues:
         label = "ERROR" if issue.severity == "error" else "WARN"
@@ -446,7 +453,14 @@ def cmd_index(args) -> int:
             progress=lambda message: print(message, flush=True),
         )
     except (IndexBuildError, MediaError) as exc:
-        print(f"index failed: {exc}", file=sys.stderr)
+        code = getattr(exc, "code", None)
+        if code:
+            print(f"index failed: {code}: {getattr(exc, 'message', exc)}", file=sys.stderr)
+        else:
+            print(f"index failed: {exc}", file=sys.stderr)
+        hint = getattr(exc, "hint", None)
+        if hint:
+            print(f"  hint: {hint}", file=sys.stderr)
         return 1
     for entry in summary["indexed"]:
         print(
@@ -1496,7 +1510,27 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return args.func(args)
-    except (ProjectFileError, SessionError) as exc:
+    except FileNotFoundError as exc:
+        # rein shells out to ffmpeg/ffprobe for every render and every read of a
+        # media file. On a machine without them that is a first-run failure, so
+        # name the missing tool rather than let subprocess raise a traceback.
+        program = exc.filename
+        if program not in _EXTERNAL_TOOLS:
+            raise
+        print(f"TOOL_MISSING: {program} is not on PATH", file=sys.stderr)
+        print(
+            "  hint: rein needs ffmpeg and ffprobe for every render and every read of a "
+            "media file; install ffmpeg and put it on your PATH — `rein doctor` lists "
+            "what this machine has",
+            file=sys.stderr,
+        )
+        return 1
+    except ProjectFileError as exc:
+        print(f"{exc.code}: {exc}", file=sys.stderr)
+        if exc.hint:
+            print(f"  hint: {exc.hint}", file=sys.stderr)
+        return 2
+    except SessionError as exc:
         print(str(exc), file=sys.stderr)
         return 2
     except LookError as exc:

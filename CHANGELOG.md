@@ -48,6 +48,14 @@ fix.
 
 ### Fixed
 
+- **The four most likely first-run failures name themselves.** A machine with no
+  `ffmpeg`/`ffprobe` printed a `subprocess` traceback; a mistyped project path
+  printed a bare sentence with no next step; `rein index` with no cached model
+  died inside `faster-whisper`, and before the ~460 MB download even started it
+  said nothing. Each now carries a stable code and one actionable line —
+  `TOOL_MISSING`, `NOT_A_PROJECT`, `MODEL_UNAVAILABLE` beside the existing
+  `NO_API_KEY` — and a first index announces the download instead of hanging
+  silently.
 - **The preview server trusted any `Host` header.** The cross-origin check
   compared `Origin` to `Host`, which under DNS rebinding are both chosen by the
   attacker's page, so the comparison passed and a public site could edit a local

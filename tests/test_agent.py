@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from rein.agent import OpenAIClient, ToolCall, Turn, run_agent
+from rein.agent import AgentError, OpenAIClient, ToolCall, Turn, run_agent
 from rein.media import MediaProbe
 from rein.models import Project
 from rein.session import read_log
@@ -43,6 +43,15 @@ def test_client_takes_any_custom_provider_from_env(clean_provider_env, monkeypat
     assert client.api_key == "sk-custom"
     assert client.base_url == "https://api.example.com/v1"
     assert client.model == "custom-model"
+
+
+def test_missing_api_key_is_a_named_first_run_failure(clean_provider_env):
+    # `rein agent` has no key out of the box. That is a first-run failure, so it
+    # must be a code with a next step, not a stack trace about urllib.
+    with pytest.raises(AgentError) as caught:
+        OpenAIClient.from_env(clean_provider_env)
+    assert caught.value.code == "NO_API_KEY"
+    assert "REIN_API_KEY" in (caught.value.hint or "")
 
 
 def test_dot_env_edit_applies_without_restarting(clean_provider_env, monkeypatch):

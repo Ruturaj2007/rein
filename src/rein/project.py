@@ -9,7 +9,26 @@ from .models import Project
 
 
 class ProjectFileError(Exception):
-    pass
+    """A path that is not a usable rein project.
+
+    ``code`` and ``hint`` follow the CLI's house rule for a first-run failure: a
+    stable code a test can assert, and one sentence saying what to do next. They
+    are class defaults, so the call sites that only pass a message (the preview
+    workspace, the session, the MCP tools) keep working unchanged.
+    """
+
+    code = "NOT_A_PROJECT"
+    hint = (
+        "check the path you passed; `rein new <folder>` creates a project, and "
+        "`rein doctor` shows what this machine can do"
+    )
+
+    def __init__(self, message: str, code: str | None = None, hint: str | None = None):
+        if code is not None:
+            self.code = code
+        if hint is not None:
+            self.hint = hint
+        super().__init__(message)
 
 
 def load_project(path: Path) -> Project:

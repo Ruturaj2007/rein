@@ -191,3 +191,77 @@ def test_validate_reports_a_broken_project(tmp_path, capsys):
     project_path.write_text("{ not json", encoding="utf-8")
     with pytest.raises(cli.ProjectFileError):
         cli.cmd_validate(argparse.Namespace(project=str(project_path)))
+
+
+def _one_clip_project(tmp_path: Path) -> Path:
+    """A project that loads and resolves without ffmpeg, so a probe can be faked."""
+    (tmp_path / "take.mp4").write_bytes(b"")
+    project_path = tmp_path / "project.json"
+    project_path.write_text(
+        json.dumps(
+            {
+                "name": "x",
+                "fps": 30,
+                "width": 16,
+                "height": 16,
+                "media": [{"id": "a", "path": "take.mp4", "kind": "video"}],
+                "tracks": [
+                    {
+                        "id": "v1",
+                        "kind": "video",
+                        "clips": [
+                            {
+                                "kind": "video",
+                                "id": "c1",
+                                "media": "a",
+                                "source_in": "0s",
+                                "source_out": "1s",
+                                "timeline_start": "0s",
+                            }
+                        ],
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    return project_path
+
+
+def test_a_missing_ffmpeg_is_a_named_first_run_failure(tmp_path, monkeypatch, capsys):
+    # A machine without ffmpeg is the most common first run: every read of a
+    # media file shells out to ffprobe. It used to raise the subprocess traceback
+    # ("FileNotFoundError: [Errno 2] ... : 'ffprobe'"); it must name the tool.
+    project = _one_clip_project(tmp_path)
+
+    def no_ffprobe(*args, **kwargs):
+        raise FileNotFoundError(2, "No such file or directory", "ffprobe")
+
+    monkeypatch.setattr("rein.media.subprocess.run", no_ffprobe)
+    assert cli.main(["validate", str(project)]) == 1
+    err = capsys.readouterr().err
+    assert "TOOL_MISSING: ffprobe is not on PATH" in err
+    assert "install ffmpeg" in err
+
+
+def test_an_unrelated_missing_file_is_not_called_a_missing_tool(tmp_path, monkeypatch):
+    # Only the tools rein shells out to are "missing"; a FileNotFoundError about
+    # anything else must keep its traceback rather than be mislabelled.
+    project = _one_clip_project(tmp_path)
+
+    def other_missing(*args, **kwargs):
+        raise FileNotFoundError(2, "No such file or directory", "something-else")
+
+    monkeypatch.setattr("rein.media.subprocess.run", other_missing)
+    with pytest.raises(FileNotFoundError):
+        cli.main(["validate", str(project)])
+
+
+def test_a_path_that_is_not_a_project_says_so(tmp_path, capsys):
+    # The other beginner favourite: a typo'd path. It printed a bare sentence
+    # with no code and no next step.
+    missing = tmp_path / "nope.json"
+    assert cli.main(["validate", str(missing)]) == 2
+    err = capsys.readouterr().err
+    assert "NOT_A_PROJECT:" in err
+    assert "rein new" in err

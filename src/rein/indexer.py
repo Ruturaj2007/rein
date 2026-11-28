@@ -29,7 +29,18 @@ Progress = Callable[[str], None]
 
 
 class IndexBuildError(RuntimeError):
-    pass
+    """Indexing failed in a way the user can act on.
+
+    ``code`` is a stable identifier the CLI prints and tests assert; ``hint`` is
+    the one sentence saying what to do. Both are optional, so the dozen call
+    sites that only have a message keep working unchanged.
+    """
+
+    def __init__(self, message: str, code: str | None = None, hint: str | None = None):
+        self.message = message
+        self.code = code
+        self.hint = hint
+        super().__init__(message)
 
 
 _SCHEMA = """
@@ -249,6 +260,7 @@ def index_project(
     conn = connect(db)
     indexed: list[dict] = []
     skipped: list[str] = []
+    model_warned = False
     try:
         for media in project.media:
             source = Path(media.path)
@@ -289,6 +301,14 @@ def index_project(
                     wav = Path(tmp) / "audio.wav"
                     _emit(progress, f"{media.id}: extracting audio")
                     _extract_audio(source, wav)
+                    if not model_warned:
+                        model_warned = True
+                        if not model_is_cached():
+                            _emit(
+                                progress,
+                                f"whisper model {model_name()!r} is not cached yet: the first "
+                                "index downloads about 460 MB, this can take a few minutes",
+                            )
                     _emit(progress, f"{media.id}: transcribing {info.duration:.1f}s")
                     words = transcribe_wav(wav)
                     _emit(progress, f"{media.id}: detecting beats")
@@ -375,6 +395,24 @@ def model_name() -> str:
     return os.environ.get("REIN_WHISPER_MODEL", DEFAULT_MODEL)
 
 
+def model_is_cached() -> bool:
+    """Whether the whisper weights are already on disk.
+
+    A first `rein index` downloads about 460 MB with no rein-side output for
+    minutes, which reads as a hang. This is what lets the CLI warn before it
+    starts. It looks where `rein doctor` looks and matches loosely, because
+    huggingface stores a repo as ``models--<org>--<name>``.
+    """
+    name = model_name()
+    # A local directory or an explicit path is the user's own model: no download.
+    if os.sep in name or Path(name).exists():
+        return True
+    hub = Path(os.environ.get("HF_HOME") or (Path.home() / ".cache" / "huggingface")) / "hub"
+    if not hub.is_dir():
+        return False
+    return any(name in entry.name for entry in hub.glob("models--*faster-whisper*"))
+
+
 def _frames_needed(source: Path, media_frames: Path) -> bool:
     if any(media_frames.glob("f_*.jpg")):
         return False
@@ -444,7 +482,20 @@ def _get_model():
     compute = os.environ.get("REIN_WHISPER_COMPUTE", "int8")
     key = (name, device, compute)
     if key not in _MODEL_CACHE:
-        _MODEL_CACHE[key] = WhisperModel(name, device=device, compute_type=compute)
+        try:
+            _MODEL_CACHE[key] = WhisperModel(name, device=device, compute_type=compute)
+        except Exception as exc:
+            # The first index downloads the weights (~460 MB); offline, or behind
+            # a proxy that blocks huggingface, that fails deep inside the library
+            # with a traceback that names no rein concept. Say what to do instead.
+            raise IndexBuildError(
+                f"could not load the whisper model {name!r}: {exc}",
+                code="MODEL_UNAVAILABLE",
+                hint=(
+                    "the first `rein index` downloads about 460 MB from Hugging Face — "
+                    "check the network, or set REIN_WHISPER_MODEL to a model already cached"
+                ),
+            ) from exc
     return _MODEL_CACHE[key]
 
 
