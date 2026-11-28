@@ -21,6 +21,14 @@ URL="https://github.com/astral-sh/python-build-standalone/releases/download/${PY
 KEEP=0
 [[ "${1:-}" == "--keep" ]] && KEEP=1
 
+# Rust and uv are user-local installs; a non-interactive shell may not have them.
+export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
+for tool in cargo uv curl zstd tar; do
+  command -v "$tool" >/dev/null || { echo "missing required tool: $tool" >&2; exit 1; }
+done
+[[ -x "$REPO_ROOT/.venv/bin/python" ]] || {
+  echo "missing $REPO_ROOT/.venv — run: uv venv && uv pip install -e \".[dev]\"" >&2; exit 1; }
+
 say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 
 say "1/5  wheel"
