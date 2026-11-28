@@ -1,0 +1,53 @@
+# Hardening checklist
+
+Quota is cheap and the product's weaknesses are **unmeasured**, not unbuilt. Every
+step here turns compute into evidence: it scales with tokens, adds no surface, and
+produces an artefact someone can read. Nothing here adds a verb, an op or a tool.
+
+Advance **one** step per run. One artefact, one table, one verdict — and if the
+finding is bad news, that is the deliverable.
+
+- [ ] **H1. Inverse fuzz.** Generate seeded random op sequences (grow the timeline,
+      then trim/move/speed/fade/duck/transition/layout/graphic/markers/media/tracks),
+      apply each as a batch, apply its inverse, and assert `project.json` is
+      **byte-identical** to before. 500 sequences, no media decode needed (fake
+      probes), failures printed with the sequence that produced them. This is the
+      single highest-value stress test in the repo: the inverse discipline is the
+      product's whole claim and it has only ever been tested by hand-written cases.
+      Acceptance: `scripts/fuzz-inverses.py`, a pass/fail count, and any counter-
+      example committed as a **fixture plus a queue item** — never as a failing
+      test, because `main` stays green.
+- [ ] **H2. The `look` code matrix.** 13 artefact checks, each with a planted
+      defect that must fire it *and* a clean case that must not. Table in
+      `docs/look-matrix.md`: code · how it was planted · caught · false-positive
+      check. A checker nobody has watched fail is decoration.
+- [ ] **H3. Index degradation study.** Synthesise speech with `say`, then degrade
+      it: white noise at several SNR levels, clipping, 8 kHz band-limit, phone-codec
+      muffle, echo. For each, measure transcript word error rate and whether
+      `word:` anchors still resolve to the right frame. Report where anchors break.
+      This is the riskiest unknown in the product (messy real speech), and it can be
+      measured today with synthetic audio.
+- [ ] **H4. Install matrix.** The built wheel on every interpreter available
+      (3.11–3.14) × base install and `[index]` extra: does it import, run
+      `rein --version`, `rein doctor`, and one verb that does not need media.
+      Table of pass/fail per cell, with the failing step named. "Works on my venv"
+      is not an install claim.
+- [ ] **H5. Benchmark grid.** Index and render wall-clock at 360p/540p/1080p ×
+      5 s/30 s/120 s of synthetic footage, plus the output size. One table, committed
+      under `docs/`. Numbers a stranger can compare against their own footage.
+- [ ] **H6. Error-hint sweep.** Enumerate every refusal the codebase can produce
+      (validator codes, `OpError`, `CreateError`, `GraphicError`, agent errors) and
+      assert each has a hint that names an action, not a restatement. Gaps become
+      queue items. A product that refuses well is the product.
+- [ ] **H7. Crash and corruption behaviour.** `kill -9` mid-`apply`: is
+      `project.json` intact? A truncated final line in `ops.jsonl`: does the log
+      still read? A read-only `assets/`: does the refusal say which path? Each as a
+      scripted test, not a manual poke.
+- [ ] **H8. Protocol conformance.** `docs/protocol.md` documents 20 ops and their
+      args. Walk it against `ops.py` and the validator: every documented op and
+      argument accepted, every documented refusal code real, no undocumented op.
+      Drift between the promise and the code is what makes a protocol document a lie.
+
+## Log
+
+One dated line per run: step, the artefact, the numbers that mattered.

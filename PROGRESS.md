@@ -17,24 +17,49 @@ working here are `docs/agent-rules.md`.
 
 ## The shift (00:10 → 20:30 IST, nine runs a day)
 
-Two quota pools, split by what the work needs rather than by convenience. The
-**free pool** (`tokenharbor`, :8788, 12 accounts, `:free` models) carries the
-mechanical volume, because those runs are volume and nothing else. The **Agent
-Pass pool** (`thpool-agent`, :8789, 2 accounts) carries judgement: the release
-step that matters, the adversarial audit, the weekly review. Roughly two thirds
-of the runs no longer touch paid quota.
+Two quota pools. The **free pool** (`tokenharbor`, :8788, 12 accounts, `:free`
+models) carries what volume it can; the **Agent Pass pool** (`thpool-agent`,
+:8789, 2 accounts) carries judgement *and*, from 2026-11-28, most of the volume —
+its 82%-unused window closes on 3 December and unused allowance is lost, so the
+expensive, compute-heavy work (hardening, docs, release, audit) was moved onto it
+rather than saved. Seven of the fifteen daily runs use the free pool.
 
 | IST | job | id | pool · model | track |
 |---|---|---|---|---|
-| 00:10 | rein build 1 | `084cea1e230d` | free · `deepseek-v4.1-flash:free` | repair |
-| 01:40 | rein release | `34bc6eacf6e0` | **pass** · `deepseek-v4.1-flash-1017` | release |
-| 03:10 | rein proof | `11fec60cb3fc` | free · `deepseek-v4.1-flash:free` | proof |
+| 00:10 | rein build 1 | `084cea1e230d` | free | repair |
+| 01:40 | rein release | `34bc6eacf6e0` | **pass** | release |
+| 03:10 | rein proof | `11fec60cb3fc` | free | proof |
 | 04:40 | rein verifier | `7a08a1756274` | **pass** · `claude-haiku-5.5` | audit |
-| 11:30 | rein build 2 | `b7ac5563a878` | free · `deepseek-v4.1-flash:free` | repair |
-| 14:00 | rein release 2 | `43a2cff07dd3` | free · `deepseek-v4.1-flash:free` | release |
-| 17:30 | rein proof 2 | `282ad3a0bfd9` | free · `deepseek-v4.1-flash:free` | proof |
+| 07:00 | rein status → telegram | `0a4db34fb07b` | **pass** | status |
+| 09:00 | rein hardening 1 | `4c3e8bdb9c63` | **pass** | hardening |
+| 11:30 | rein build 2 | `b7ac5563a878` | free | repair |
+| 12:00 | rein docs 1 | `00060b0a99bd` | **pass** | docs |
+| 14:00 | rein release 2 | `43a2cff07dd3` | free | release |
+| 15:00 | rein hardening 2 | `f36e39df8648` | free | hardening |
+| 17:30 | rein proof 2 | `282ad3a0bfd9` | free | proof |
+| 19:00 | rein docs 2 | `73f047719990` | **pass** | docs |
 | 20:30 | rein verifier 2 | `aa4e4d4bf21f` | free · `mimo-v2.6-flash:free` | audit |
-| Sun 09:00 | rein weekly review | `7a4d5614cadb` | **pass** · `deepseek-v4.1-flash-1017` | review |
+| 21:00 | rein status → telegram | `0a4db34fb07b` | **pass** | status |
+| 22:30 | rein hardening 3 | `f32e03fa82e3` | **pass** | hardening |
+| Sun 09:00 | rein weekly review | `7a4d5614cadb` | **pass** | review |
+
+**Five tracks plus audit and review.** repair (`PROGRESS.md`) · release
+(`docs/release-checklist.md`) · proof (`docs/proof-checklist.md`) · hardening
+(`docs/hardening-checklist.md` — fuzz, artefact-code matrix, degraded-audio index
+study, install matrix, benchmarks, error hints, crash behaviour, protocol
+conformance) · docs (`docs/stranger-docs.md` — the prose a stranger needs, with the
+executable claims owned by the release and proof tracks).
+
+Hardening and docs exist because the binding constraint changed. With quota
+abundant and the goal "install → rendered cut", the scarce resources are *measurement*
+and *prose for strangers*, not code. Hardening spends compute on evidence that
+scales with tokens; docs spends it on the friction that stops a stranger. Neither
+adds a verb, an op or a tool.
+
+**Delivery is quiet on purpose.** Every writer delivers `local` (reports live in
+`~/.hermes/cron/output/<job>/`), failures go to Telegram, and the twice-daily
+status digest is the only routine message. Fifteen reports a day in one chat is
+noise; the digest is the signal.
 
 Two slots per track is throughput, not a repeat count: the roles stay distinct,
 and the lock still means one writer at a time. The second verifier exists because
