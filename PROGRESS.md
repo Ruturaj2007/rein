@@ -343,6 +343,38 @@ Folded into the tracks that own the artefact: old item 8
       again at 17:30 tomorrow. Acceptance: one green run (`last_status: ok`) with
       a proof artefact, or the job paused and re-pointed at a model that answers.
 
+- [ ] **27. `look --file` fails a dark film.** A 4 s render whose whole picture is
+      a night interior at luma 12 produces `BLACK_SPAN` (warning) *and*
+      `MOSTLY_BLACK`, and `MOSTLY_BLACK` is an error, so `look --file` exits 1 on
+      footage with nothing wrong with it. Evidence: the blind-spot table in
+      `docs/look-matrix.md` (`scripts/look-matrix.py`, 2026-11-28 — 120/120 frames
+      under `BLACK_LUMA=16`, exit 1). A dark shot is not a hole in the bed: the
+      validator already knows where the timeline has no clip, and the check has the
+      timeline (`check_render(timeline=...)`), so the honest test is "black where
+      the rendered timeline has no picture", not "black in the file". Acceptance: a
+      dark-but-valid render is not an error, and a real black bed gap still is;
+      `BLACK_SPAN`'s "a dip to black is an edit" reading stays.
+
+- [ ] **28. A locked-off shot over five seconds is a `FROZEN_SPAN` error.** Evidence:
+      a 6 s render of one held frame, checked against its own 6 s project:
+      `FROZEN_SPAN (error) "5.97s with no visible change from 0.033s to 6.000s"`,
+      `look --file` exit 1 (`docs/look-matrix.md`, 2026-11-28). Under 5 s the same
+      shot is only a warning, so the severity, not the detection, is the problem.
+      A static tripod take is ordinary footage and the renderer reproduces a held
+      source frame as a static picture; the check cannot currently tell that from a
+      stalled decode. Acceptance: a locked-off shot does not fail the check, while a
+      render that freezes where the timeline source was moving still does — the
+      timeline knows the difference, so the comparison belongs in `check_render`.
+
+- [ ] **29. `launcher/Cargo.lock` is untracked and unignored.** Evidence:
+      `git status --short` at 2026-11-28 22:30 shows `?? launcher/Cargo.lock`
+      while `launcher/target/` and `launcher/payload.tar.zst` are ignored; a build
+      therefore leaves every run's tree dirty, and the nightly rules tell an agent
+      to revert or ignore a dirty tree. A binary crate should commit its lock (or
+      the launcher should not be rebuilt in place). Acceptance: `git status
+      --short` is empty after `scripts/build-launcher.sh`, with the choice
+      (commit the lock vs ignore it) stated in the commit.
+
 ## Verification
 
 Audit runs, newest first: cursor — what was checked, verdict plus evidence.

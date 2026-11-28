@@ -22,10 +22,16 @@ finding is bad news, that is the deliverable.
       every failure is one of two bookkeeping bugs, filed as queue 20 (`add_graphic`
       leaves the lane it created) and 21 (`remove_media` reorders the list). Six
       minimised fixtures, the two decisive ones one op each.
-- [ ] **H2. The `look` code matrix.** 13 artefact checks, each with a planted
+- [x] **H2. The `look` code matrix.** 13 artefact checks, each with a planted
       defect that must fire it *and* a clean case that must not. Table in
       `docs/look-matrix.md`: code · how it was planted · caught · false-positive
       check. A checker nobody has watched fail is decoration.
+      **Done 2026-11-28:** `scripts/look-matrix.py` + `docs/look-matrix.md`.
+      Every `Issue(...)` in `look.py` (13) planted and caught, 13/13 silent on the
+      clean render, 5/5 near-misses held, both span checks flip at their counted
+      frame on 24/30/60 fps. Two false-positive classes measured and filed, not
+      fixed: a dark film is `MOSTLY_BLACK` (an error, exit 1) and a 6 s locked-off
+      shot is a `FROZEN_SPAN` error — queue 27 and 28.
 - [ ] **H3. Index degradation study.** Synthesise speech with `say`, then degrade
       it: white noise at several SNR levels, clipping, 8 kHz band-limit, phone-codec
       muffle, echo. For each, measure transcript word error rate and whether
@@ -63,3 +69,9 @@ One dated line per run: step, the artefact, the numbers that mattered.
   and are filed: `add_graphic` leaves the lane it created (267 sequences, and the
   inverse refuses `DUP_TRACK_ID` when the lane is re-created), `remove_media`
   reorders the list (42). Six minimised fixtures under `tests/fixtures/fuzz-inverses/`.
+- 2026-11-28 22:30 — **H2** — `scripts/look-matrix.py` + `docs/look-matrix.md`:
+  13 codes planted and caught, **13/13 silent on a clean render, 5/5 near-misses
+  held**, both span checks flip at 7 and 30 counted frames and do the same at
+  24/30/60 fps. Two false positives on ordinary footage filed as queue 27 (a dark
+  film is `MOSTLY_BLACK`, an error, exit 1) and 28 (a 6 s locked-off shot is a
+  `FROZEN_SPAN` error). 44 s wall clock.
