@@ -252,6 +252,17 @@ Folded into the tracks that own the artefact: old item 8
       the intent, `git add launcher/Cargo.lock`; if not, ignore it. Evidence:
       `git status --short` → `?? launcher/Cargo.lock`; `git check-ignore` exits 1.
 
+- [ ] **19. `rein demo`'s own render looks broken to `look --file`.** The demo
+      project is deliberately gapped (clip c1 ends at 2.5 s, c2 starts at
+      `marker:drop+0.5s` = 3.5 s) and clip_b is a still, so a stranger's first
+      look at the render reports `BLACK_SPAN` 2.500–3.500 s and `FROZEN_SPAN`
+      3.533–5.000 s. Found while writing the README (D1), which now avoids
+      promising `look` on the demo. Acceptance: either the demo is a continuous
+      cut, or `rein demo` says in one line that the gap and the held frame are
+      intentional. Evidence: `rein demo` then `rein look rein-demo/project.json
+      --file rein-demo/out.mp4` → `[WARN BLACK_SPAN] 2.500s: 1.00s of black`,
+      `[WARN FROZEN_SPAN] 3.533s: 1.47s with no visible change`, `OK (2 warnings)`.
+
 ## Verification
 
 Audit runs, newest first: cursor — what was checked, verdict plus evidence.
