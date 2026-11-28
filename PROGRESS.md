@@ -263,6 +263,31 @@ Folded into the tracks that own the artefact: old item 8
       --file rein-demo/out.mp4` → `[WARN BLACK_SPAN] 2.500s: 1.00s of black`,
       `[WARN FROZEN_SPAN] 3.533s: 1.47s with no visible change`, `OK (2 warnings)`.
 
+- [ ] **20. `add_graphic` onto a missing graphics lane is not invertible.** The
+      forward op creates the graphics track; its inverse is `remove_clip`, which
+      leaves the now-empty lane behind, so undo does not restore `project.json`.
+      Evidence: `scripts/fuzz-inverses.py` — a single
+      `add_graphic {"track": "g1", ...}` leaves an extra
+      `{"id": "g1", "kind": "graphics", "clips": []}` after the recorded inverse
+      (fixture `tests/fixtures/fuzz-inverses/mismatch-c8daf52c2eb3.json`); 267 of
+      500 sequences hit it; and `add_track g1` → `remove_track g1` →
+      `add_graphic g1` makes the inverse itself refuse with `DUP_TRACK_ID`
+      (`inverse_refused-55c9a32466d3.json`, 1/500). Acceptance: `add_graphic`'s
+      inverse is exact whether or not the lane pre-existed (a batch
+      `[remove_clip, remove_track]` when it created the lane); both fuzz classes
+      (`mismatch|added:$.tracks[+1]`, `inverse_refused|DUP_TRACK_ID`) disappear.
+
+- [ ] **21. `remove_media`'s inverse appends instead of restoring position.**
+      `build_inverse("remove_media")` returns `add_media`, which appends, so
+      removing a non-last entry and undoing reorders the media list. Evidence: on
+      media `[m0, m1, a0]`, a single `remove_media {"id": "m1"}` plus its inverse
+      leaves `[m0, a0, m1]` (fixture
+      `tests/fixtures/fuzz-inverses/mismatch-16ef9f7c7f79.json`); 42 of 500
+      sequences; `docs/inverse-fuzz.md`. Media order is user-visible —
+      `first-cut` lays files in list order. Acceptance: the inverse re-inserts at
+      the original index (as `add_clip`/`remove_clip` already do via `index`), with
+      a test asserting media order survives an add/remove round-trip.
+
 ## Verification
 
 Audit runs, newest first: cursor — what was checked, verdict plus evidence.

@@ -1,0 +1,295 @@
+{
+  "signature": "mismatch|added:$.tracks[+1];changed:$.media[0].id;changed:$.media[0].path;changed:$.media[1].id;changed:$.media[1].kind;changed:$.media[1].path;changed:$.media[2].id;changed:$.media[2].kind;changed:$.media[2].path",
+  "kind": "mismatch",
+  "seed": 122,
+  "steps": [
+    {
+      "op": "replace_clips",
+      "args": {
+        "track": "v1",
+        "clips": [
+          {
+            "kind": "video",
+            "id": "m1",
+            "media": "m1",
+            "source_in": "0s",
+            "source_out": "1.0s",
+            "timeline_start": "0.0s"
+          }
+        ]
+      }
+    },
+    {
+      "op": "add_graphic",
+      "args": {
+        "track": "g1",
+        "clip": {
+          "kind": "graphic",
+          "id": "g",
+          "composition": "title",
+          "props": {
+            "text": "hello"
+          },
+          "timeline_start": "0f",
+          "duration": 1.0
+        }
+      }
+    },
+    {
+      "op": "remove_media",
+      "args": {
+        "id": "m0"
+      }
+    }
+  ],
+  "inverse": {
+    "op": "batch",
+    "args": {
+      "ops": [
+        {
+          "op": "add_media",
+          "args": {
+            "media": {
+              "id": "m0",
+              "path": "assets/take-a.mp4",
+              "kind": "video"
+            }
+          }
+        },
+        {
+          "op": "remove_clip",
+          "args": {
+            "track": "g1",
+            "clip_id": "g"
+          }
+        },
+        {
+          "op": "replace_clips",
+          "args": {
+            "track": "v1",
+            "clips": [
+              {
+                "kind": "video",
+                "id": "c0",
+                "media": "m0",
+                "source_in": "0s",
+                "source_out": "2s",
+                "timeline_start": "0s",
+                "speed": 1.0,
+                "fade_in": 0.0,
+                "fade_out": 0.0,
+                "transition_in": 0.0,
+                "transition_kind": "dissolve",
+                "x": 0,
+                "y": 0,
+                "scale": 1.0,
+                "opacity": 1.0
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "media_probes": {
+    "take-a.mp4": {
+      "duration": 30.0,
+      "has_video": true,
+      "has_audio": true
+    },
+    "take-b.mp4": {
+      "duration": 24.0,
+      "has_video": true,
+      "has_audio": true
+    },
+    "take-c.mp4": {
+      "duration": 40.0,
+      "has_video": true,
+      "has_audio": false
+    },
+    "take-d.mp4": {
+      "duration": 60.0,
+      "has_video": true,
+      "has_audio": true
+    },
+    "take-e.mp4": {
+      "duration": 18.0,
+      "has_video": true,
+      "has_audio": false
+    },
+    "music.wav": {
+      "duration": 90.0,
+      "has_video": false,
+      "has_audio": true
+    },
+    "vo.wav": {
+      "duration": 45.0,
+      "has_video": false,
+      "has_audio": true
+    }
+  },
+  "project_before": {
+    "name": "inverse-fuzz",
+    "fps": 30,
+    "width": 320,
+    "height": 180,
+    "sample_rate": 48000,
+    "media": [
+      {
+        "id": "m0",
+        "path": "assets/take-a.mp4",
+        "kind": "video"
+      },
+      {
+        "id": "m1",
+        "path": "assets/take-b.mp4",
+        "kind": "video"
+      },
+      {
+        "id": "a0",
+        "path": "assets/music.wav",
+        "kind": "audio"
+      }
+    ],
+    "markers": [],
+    "tracks": [
+      {
+        "id": "v1",
+        "kind": "video",
+        "clips": [
+          {
+            "kind": "video",
+            "id": "c0",
+            "media": "m0",
+            "source_in": "0s",
+            "source_out": "2s",
+            "timeline_start": "0s",
+            "speed": 1.0,
+            "fade_in": 0.0,
+            "fade_out": 0.0,
+            "transition_in": 0.0,
+            "transition_kind": "dissolve",
+            "x": 0,
+            "y": 0,
+            "scale": 1.0,
+            "opacity": 1.0
+          }
+        ]
+      }
+    ]
+  },
+  "project_after": {
+    "name": "inverse-fuzz",
+    "fps": 30,
+    "width": 320,
+    "height": 180,
+    "sample_rate": 48000,
+    "media": [
+      {
+        "id": "m1",
+        "path": "assets/take-b.mp4",
+        "kind": "video"
+      },
+      {
+        "id": "a0",
+        "path": "assets/music.wav",
+        "kind": "audio"
+      },
+      {
+        "id": "m0",
+        "path": "assets/take-a.mp4",
+        "kind": "video"
+      }
+    ],
+    "markers": [],
+    "tracks": [
+      {
+        "id": "v1",
+        "kind": "video",
+        "clips": [
+          {
+            "kind": "video",
+            "id": "c0",
+            "media": "m0",
+            "source_in": "0s",
+            "source_out": "2s",
+            "timeline_start": "0s",
+            "speed": 1.0,
+            "fade_in": 0.0,
+            "fade_out": 0.0,
+            "transition_in": 0.0,
+            "transition_kind": "dissolve",
+            "x": 0,
+            "y": 0,
+            "scale": 1.0,
+            "opacity": 1.0
+          }
+        ]
+      },
+      {
+        "id": "g1",
+        "kind": "graphics",
+        "clips": []
+      }
+    ]
+  },
+  "diff": [
+    {
+      "op": "changed",
+      "path": "$.media[0].id",
+      "a": "m0",
+      "b": "m1"
+    },
+    {
+      "op": "changed",
+      "path": "$.media[0].path",
+      "a": "assets/take-a.mp4",
+      "b": "assets/take-b.mp4"
+    },
+    {
+      "op": "changed",
+      "path": "$.media[1].id",
+      "a": "m1",
+      "b": "a0"
+    },
+    {
+      "op": "changed",
+      "path": "$.media[1].kind",
+      "a": "video",
+      "b": "audio"
+    },
+    {
+      "op": "changed",
+      "path": "$.media[1].path",
+      "a": "assets/take-b.mp4",
+      "b": "assets/music.wav"
+    },
+    {
+      "op": "changed",
+      "path": "$.media[2].id",
+      "a": "a0",
+      "b": "m0"
+    },
+    {
+      "op": "changed",
+      "path": "$.media[2].kind",
+      "a": "audio",
+      "b": "video"
+    },
+    {
+      "op": "changed",
+      "path": "$.media[2].path",
+      "a": "assets/music.wav",
+      "b": "assets/take-a.mp4"
+    },
+    {
+      "op": "added",
+      "path": "$.tracks[+1]",
+      "b": {
+        "id": "g1",
+        "kind": "graphics",
+        "clips": []
+      }
+    }
+  ]
+}

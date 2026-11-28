@@ -7,7 +7,7 @@ produces an artefact someone can read. Nothing here adds a verb, an op or a tool
 Advance **one** step per run. One artefact, one table, one verdict — and if the
 finding is bad news, that is the deliverable.
 
-- [ ] **H1. Inverse fuzz.** Generate seeded random op sequences (grow the timeline,
+- [x] **H1. Inverse fuzz.** Generate seeded random op sequences (grow the timeline,
       then trim/move/speed/fade/duck/transition/layout/graphic/markers/media/tracks),
       apply each as a batch, apply its inverse, and assert `project.json` is
       **byte-identical** to before. 500 sequences, no media decode needed (fake
@@ -17,6 +17,11 @@ finding is bad news, that is the deliverable.
       Acceptance: `scripts/fuzz-inverses.py`, a pass/fail count, and any counter-
       example committed as a **fixture plus a queue item** — never as a failing
       test, because `main` stays green.
+      **Done 2026-11-28:** `scripts/fuzz-inverses.py` + `docs/inverse-fuzz.md`.
+      500 sequences → 212 restored byte-identically, 287 did not, 1 inverse refused;
+      every failure is one of two bookkeeping bugs, filed as queue 20 (`add_graphic`
+      leaves the lane it created) and 21 (`remove_media` reorders the list). Six
+      minimised fixtures, the two decisive ones one op each.
 - [ ] **H2. The `look` code matrix.** 13 artefact checks, each with a planted
       defect that must fire it *and* a clean case that must not. Table in
       `docs/look-matrix.md`: code · how it was planted · caught · false-positive
@@ -51,3 +56,10 @@ finding is bad news, that is the deliverable.
 ## Log
 
 One dated line per run: step, the artefact, the numbers that mattered.
+
+- 2026-11-28 15:00 — **H1** — `scripts/fuzz-inverses.py` + `docs/inverse-fuzz.md`:
+  500 seeded sequences, faked probes, batch + recorded inverse, byte compare;
+  **212 restored / 287 mismatch / 1 inverse refused**. Both defects are bookkeeping
+  and are filed: `add_graphic` leaves the lane it created (267 sequences, and the
+  inverse refuses `DUP_TRACK_ID` when the lane is re-created), `remove_media`
+  reorders the list (42). Six minimised fixtures under `tests/fixtures/fuzz-inverses/`.

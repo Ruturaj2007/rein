@@ -1,0 +1,111 @@
+{
+  "signature": "inverse_refused|DUP_TRACK_ID",
+  "kind": "inverse_refused",
+  "seed": 423,
+  "steps": [
+    {
+      "op": "add_track",
+      "args": {
+        "track": {
+          "id": "g1",
+          "kind": "graphics",
+          "clips": []
+        }
+      }
+    },
+    {
+      "op": "remove_track",
+      "args": {
+        "id": "g1"
+      }
+    },
+    {
+      "op": "add_graphic",
+      "args": {
+        "track": "g1",
+        "clip": {
+          "kind": "graphic",
+          "id": "g",
+          "composition": "title",
+          "props": {
+            "text": "hello"
+          },
+          "timeline_start": "0f",
+          "duration": 3.0
+        }
+      }
+    }
+  ],
+  "inverse": {
+    "op": "batch",
+    "args": {
+      "ops": [
+        {
+          "op": "remove_clip",
+          "args": {
+            "track": "g1",
+            "clip_id": "g"
+          }
+        },
+        {
+          "op": "add_track",
+          "args": {
+            "track": {
+              "id": "g1",
+              "kind": "graphics",
+              "clips": []
+            },
+            "index": 1
+          }
+        },
+        {
+          "op": "remove_track",
+          "args": {
+            "id": "g1"
+          }
+        }
+      ]
+    }
+  },
+  "media_probes": {
+    "take-a.mp4": {
+      "duration": 30.0,
+      "has_video": true,
+      "has_audio": true
+    },
+    "take-b.mp4": {
+      "duration": 24.0,
+      "has_video": true,
+      "has_audio": true
+    },
+    "take-c.mp4": {
+      "duration": 40.0,
+      "has_video": true,
+      "has_audio": false
+    },
+    "take-d.mp4": {
+      "duration": 60.0,
+      "has_video": true,
+      "has_audio": true
+    },
+    "take-e.mp4": {
+      "duration": 18.0,
+      "has_video": true,
+      "has_audio": false
+    },
+    "music.wav": {
+      "duration": 90.0,
+      "has_video": false,
+      "has_audio": true
+    },
+    "vo.wav": {
+      "duration": 45.0,
+      "has_video": false,
+      "has_audio": true
+    }
+  },
+  "error": {
+    "code": "DUP_TRACK_ID",
+    "message": "track id 'g1' already exists"
+  }
+}
