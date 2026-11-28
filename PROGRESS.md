@@ -310,9 +310,105 @@ Folded into the tracks that own the artefact: old item 8
       message distinguishes "no qualifying pauses in the kept spans" from "no
       qualifying pauses at all", and drops the min_gap advice in the first case.
 
+- [ ] **24. The single-file launcher cannot transcribe.** `scripts/build-launcher.sh`
+      installs the bare wheel into the payload (`uv pip install … "$WHEEL"`, no
+      `[index]` extra), so on the machine `dist/rein` exists for — no Python, no
+      pip, no network — `rein index` fails with `transcription needs the optional
+      `index` extra: pip install "rein-video[index]" (from a checkout: pip install
+      -e ".[index]")`, advice aimed at a host that deliberately has neither.
+      Evidence: `env -i HOME=$HOME PATH=/tmp/toolbin dist/rein index <project>`
+      with no `python3` reachable → that message, exit 1 (checked 2026-11-28
+      20:30). `new`, `render`, `look --file`, `doctor` and `--version` do work
+      from it, which is all R12 claims — R12 stays unchecked because its cold-start
+      half is still unproven. Acceptance: either the payload carries the `[index]`
+      extra, or the launcher's failure says what to do on a machine with no pip,
+      and R12/CHANGELOG say plainly that the one file does not transcribe.
+
+- [ ] **25. The suite writes the developer's real start screen.** The
+      module-scoped `server` fixture (`tests/test_preview.py:96`) calls
+      `create_server(project_path, "127.0.0.1", 0)` with no `library=`, so every
+      `rein preview` test appends its pytest tmp project to the real
+      `~/.rein/recent.json`. Evidence: after `pytest -q` at 2026-11-28 20:41 that
+      file contains 22 `pytest` path fragments, and `rein preview --port 8991`'s
+      `/api/state` lists thirteen `pytest-of-…` entries as recents. The two tests
+      at lines 796 and 1036 already inject `Library(tmp_path / "home")`; the
+      fixture does not. Acceptance: the fixture injects a library and a full suite
+      run leaves `~/.rein/recent.json` byte-identical.
+
+- [ ] **26. The 17:30 proof slot is dead.** `rein proof 2` (`282ad3a0bfd9`) last
+      ran 2026-11-28 17:31 with `last_status: error`,
+      `RuntimeError: Hermes can't reach the model provider`, and
+      `failure_streak: 2` — two consecutive runs produced nothing, and no commit
+      landed between 15:19 and 19:15 today. It is not paused, so it will fail
+      again at 17:30 tomorrow. Acceptance: one green run (`last_status: ok`) with
+      a proof artefact, or the job paused and re-pointed at a model that answers.
+
 ## Verification
 
 Audit runs, newest first: cursor — what was checked, verdict plus evidence.
+
+- **2026-11-28 20:30 (verifier 2, free pool) — cursor `19e9ad3` → `0ddcd05`,
+  10 commits audited, 0 reverted, 3 findings filed (queue 24–26).** Suite green before and
+  after: `433 passed, 1 skipped` (51s), and the same under
+  `env -u TOKENHARBOR_API_KEY -u REIN_API_KEY`. No test weakened anywhere in the
+  range: `git diff 19e9ad3..HEAD -- tests/` contains no removed `def test`, no
+  new `skip`/`xfail`, and every changed assertion is an addition. No version bump
+  (pyproject `0.13.1`, CHANGELOG carries only `[Unreleased]`, tags still
+  `v0.13.1`, `curl pypi.org/pypi/rein-video` → 404). `git status --short` →
+  `?? launcher/Cargo.lock` only (already queue 18).
+- `f024fbf` Audit the night's commits — **kept**: PROGRESS-only, and the revert
+  it records is real — `git show 19e9ad3` is `Revert "P2: smoke-e2e.sh proves
+  the pipeline and checks its render"`, 256 lines gone.
+- `7b57467` Spend the quota on measurement and prose — **kept**: adds the
+  hardening and stranger-docs tracks plus their checklists; no source file
+  touched. `docs/hardening-checklist.md` gains H1–H8 unchecked, so nothing is
+  ticked ahead of its artefact.
+- `45cffe2` Count the shift honestly: fifteen runs — **kept**: every row of the
+  `## The shift` table matches `~/.hermes/cron/jobs.json` (ids, cron exprs,
+  pools) — 15 weekday runs 00:10→22:30, the status job at 07:00 and 21:00 both
+  listed, weekly review separate, and exactly 7 of the 15 on the free pool as the
+  body claims. The four commits from 09:55–10:16 fall outside every job's run
+  window (no cron output dir at 09:5x/10:1x; `rein hardening 1` was created at
+  09:53 and has never run), so they came from a manual session, not a shift.
+- `3e70ba8` Ship rein as one file — **kept, artefact re-proved**: with no
+  `python3` reachable (`env -i HOME=… PATH=/tmp/toolbin`), `dist/rein`
+  `--version` (0.31s warm), `doctor`, `new`, `render` and `look --file` all run;
+  the render is 960x540, 32.200s, h264+aac, `look --file` OK. One real gap →
+  queue 24.
+- `aef0be3` Launcher build in a non-interactive shell — **kept**: `PATH` export
+  plus the named-tool loop are in `scripts/build-launcher.sh`, whose mtime
+  (10:14:47) precedes the payload and binary it produced (10:15:33 / 10:15:57),
+  so the shipped launcher was built by the edited script.
+- `380787c` Name the four first-run failures — **kept, re-run on the real CLI**:
+  `rein validate /tmp/definitely-not-here.json` → `NOT_A_PROJECT` + hint, exit 2;
+  with `PATH=/tmp/nobin` → `TOOL_MISSING: ffprobe is not on PATH` + hint, exit 1
+  on both `validate` and `render`; the same `validate` with tools present → `OK`.
+  Four tests added, none rewritten.
+- `6c54ebd` D1 the README a stranger can act on — **kept**: 60 lines, and its
+  commands spot-checked — `rein demo` writes `rein-demo/project.json` +
+  `out.mp4` (412 KB), `rein new`/`render`/`look --file`/`index` verified in this
+  audit's quickstart run, `rein preview --no-browser --port 8991` serves
+  `/api/state` with `ok: true` (server backgrounded, then killed).
+- `bde7c28` R5 the sdist carries its docs — **kept, both paths re-run**:
+  `bash scripts/verify-install.sh` exits 0 through R1→R3→R5 (`checked 17 local
+  links across 12 files … PASS`), and the checker's failure path fires — deleting
+  `docs/editor.png` from an unpacked sdist gives `FAIL — README.md: dead link ->
+  docs/editor.png`, exit 1.
+- `11bf5f1` H1 inverse fuzz — **kept, re-run**: `scripts/fuzz-inverses.py`
+  reproduces the commit's numbers exactly — `{'mismatch': 287, 'pass': 212,
+  'inverse_refused': 1}`, 6 classes, seeds 0–499 — and the fixtures are data
+  under `tests/fixtures/`, referenced by no test, so the two defects it found are
+  filed (queue 20–21) rather than encoded as a red suite.
+- `0ddcd05` D2 quickstart — **kept, blocks 1 and 3 re-run on real footage**: a
+  32.2s `say`-over-`testsrc2` take → `index` 7.7s, `tighten` cut 5.800s into 5
+  clips / 26.400s, `render` 1.9s, `look --file` OK; `--captions` gives
+  `h264,aac,mov_text` plus a 5-cue sidecar `.srt`. Block 2 (`rein agent`, 3.7 min
+  on a free model) was **not** re-run — its runtimes and the 61.567s result stay
+  unverified; its two filed findings (queue 22–23) match the message shape seen
+  here.
+- Still open, not in this window: queue 13 (wake guard unloaded), queue 16 (P2
+  re-land), queue 17 (`verify-install.sh` writes egg-info into the checkout —
+  reproduced by this run's own `python -m build`), queue 18 (`Cargo.lock`).
 
 - **2026-11-28 04:40 (verifier, claude-haiku-5.5) — cursor `c3ded27` → `19e9ad3`, 5 commits audited, 1 reverted, 3 findings filed (queue 15–17).** Suite green before and after: `425 passed, 1 skipped`, and the same under `env -u TOKENHARBOR_API_KEY`. No test line removed anywhere in the range (`git diff c3ded27..HEAD -- tests/ | grep '^-'` is empty). No version bump. No tag created in the window and no PyPI: `curl pypi.org/pypi/rein-video/json` → 404; origin's tags are `v0.13.0` and `v0.13.1`, both pre-window (`git ls-remote --tags origin`).
 - `ca15d72` faster-whisper optional extra — **kept**: `pyproject.toml` moves it to `index` and `dev` keeps it, so CI's `pip install -e ".[dev]"` (ci.yml:40) still gets it. With `faster_whisper` blocked, `smoke-e2e` exits 0 (edits, render, `look --file` clean: 640x360, 156 frames, −22.1 LUFS), and `rein index` exits 1 with `transcription needs the optional index extra: pip install "rein-video[index]"`.
