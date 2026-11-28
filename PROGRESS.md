@@ -15,7 +15,7 @@ working here are `docs/agent-rules.md`.
 - `## Blocked on Ruturaj` is not a to-do list for an agent. It is the part only a
   human can do, and it is where the project actually stalls.
 
-## The shift (00:10 → 20:30 IST, nine runs a day)
+## The shift (00:10 → 22:30 IST, fifteen runs a day)
 
 Two quota pools. The **free pool** (`tokenharbor`, :8788, 12 accounts, `:free`
 models) carries what volume it can; the **Agent Pass pool** (`thpool-agent`,
