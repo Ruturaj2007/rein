@@ -23,6 +23,17 @@ rein index my-film/project.json
 rein preview my-film/project.json --app
 ```
 
+Or take one file with no Python on the machine at all — no interpreter, no pip,
+no virtualenv:
+
+```sh
+./scripts/build-launcher.sh     # -> dist/rein, ~31 MB, carries its own CPython
+dist/rein --version             # first run unpacks a runtime, ~1.6 s; then 0.18 s
+```
+
+The launcher is Rust (`launcher/`); it unpacks the bundled runtime into
+`~/Library/Caches/rein/<version>/runtime` on first use and execs it after that.
+
 Or start in the app and never touch the command line:
 
 ```sh

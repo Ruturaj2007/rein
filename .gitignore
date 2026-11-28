@@ -15,3 +15,7 @@ graphics/out/
 app/node_modules/
 app/src-tauri/target/
 app/src-tauri/gen/
+
+# the launcher carries a 30 MB payload; it is built, never committed
+launcher/payload.tar.zst
+launcher/target/

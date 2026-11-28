@@ -1,0 +1,21 @@
+[package]
+name = "rein-launcher"
+version = "0.13.1"
+edition = "2021"
+description = "Single-file launcher for rein: carries its own CPython runtime"
+license = "MIT"
+
+[[bin]]
+name = "rein"
+path = "src/main.rs"
+
+[dependencies]
+tar = "0.4"
+zstd = "0.13"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

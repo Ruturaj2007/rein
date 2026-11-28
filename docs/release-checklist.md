@@ -55,6 +55,16 @@ human step becomes five minutes of clicking instead of an evening of yak-shaving
       `[Unreleased]` section becomes that version's section with a date. The
       code currently runs ahead of the last tag, which is how a release ends up
       labelled with the wrong number — it already happened once.
+- [ ] **R12. One file, no Python on the host.** `./scripts/build-launcher.sh`
+      produces `dist/rein`: a single ~31 MB binary carrying CPython and the
+      installed wheel, wrapped in Rust (`launcher/`). Prove it on a machine state
+      that has no interpreter: run it with `PATH` pointing at an empty directory
+      and no `python3` reachable, cold (no cache) and warm, for `--version`,
+      `doctor`, `new`, `render` and `look --file`. Acceptance: the first run
+      unpacks a runtime into `~/Library/Caches/rein/<version>/runtime` and prints
+      the elapsed time, the second run starts in well under 0.3 s, and the render
+      it produces passes `look --file`. This is the install story that does not
+      depend on PyPI, pip or a virtualenv.
 
 ## Log
 

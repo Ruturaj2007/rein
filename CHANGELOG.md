@@ -9,6 +9,15 @@ fix.
 
 ### Added
 
+- `dist/rein` — the whole tool in one file. `scripts/build-launcher.sh` builds a
+  ~31 MB Rust binary (`launcher/`) with CPython 3.12, the wheel and its
+  dependencies compressed inside it. The first run unpacks a runtime into
+  `~/Library/Caches/rein/<version>/runtime` in 1.6 s and says so; every run after
+  starts in 0.18 s — faster than the development virtualenv. Verified with no
+  interpreter reachable at all: `--version`, `doctor`, `new`, `render` and
+  `look --file` all work from a `PATH` containing no `python3`. The target machine
+  needs no Python, no pip, no venv and no network.
+
 - `rein look` — the first thing in rein that looks at a *file* rather than a
   document. `rein look P` draws a contact sheet of evenly spaced moments across the
   cut, each captioned with its timecode and clip; `rein look P 12.5s` writes one
