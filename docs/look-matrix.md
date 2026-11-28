@@ -1,6 +1,6 @@
 # The `look` code matrix — H2
 
-Generated 2026-11-28 17:22 UTC by `scripts/look-matrix.py` (rein 0.13.1 · Python 3.14.7 · Darwin arm64).
+Generated 2026-11-28 17:24 UTC by `scripts/look-matrix.py` (rein 0.13.1 · Python 3.14.7 · Darwin arm64).
 
 ## What was measured
 
@@ -37,7 +37,7 @@ Clean render first: **0 issue(s)**, -17.1 LUFS integrated, -6.9 dBTP. Codes in `
 | code | how it was planted | in the file, as measured | caught | exit | other codes | clean silent |
 |---|---|---|:--:|:--:|---|:--:|
 | `BLACK_SPAN` | 0.5 s of full-frame black at 1.5 s (`drawbox t=fill`) | 15 black frames, 14 unchanged frames | yes | 0 | — | yes |
-| `WHITE_FLASH` | 3 frames of white at 2.0 s (`drawbox t=fill` white) | 3 white frames, 2 unchanged frames | yes | 0 | — | yes |
+| `WHITE_FLASH` | 3 frames of white at 2.0 s (`drawbox t=fill` white) | 3 white frames, brightest frame mean 255, 2 unchanged frames | yes | 0 | — | yes |
 | `FROZEN_SPAN` | one frame held for the whole 4 s, audio from the clean render | 119 unchanged frames | yes | 0 | — | yes |
 | `EMPTY_RENDER` | a single-frame PNG; ffprobe reads it as a video of no duration | 0.000s vs 4.000s, 25.000fps, no audio | yes | 1 | DURATION_DRIFT, FPS_MISMATCH, MISSING_AUDIO | yes |
 | `DURATION_DRIFT` | torn off at 3.5 s (`-t 3.5 -c copy`) | 3.567s vs 4.000s, 2 unchanged frames | yes | 1 | — | yes |
@@ -61,7 +61,7 @@ these is a checker that fires on anything.
 |---|---|---|:--:|---|
 | `BLACK_SPAN` | a black dip under the 0.25 s minimum (5 frames asked for) | 6 black frames, 5 unchanged frames | no | held |
 | `FROZEN_SPAN` | the picture held 0.6 s, under the 1 s minimum | 17 unchanged frames | no | held |
-| `WHITE_FLASH` | a mean-224 frame at 2.0 s, under the 235 limit | 5 unchanged frames | no | held |
+| `WHITE_FLASH` | a mean-224 frame at 2.0 s, under the 235 limit | brightest frame mean 224, 5 unchanged frames | no | held |
 | `MIX_HOT` | +6 dB (about -11 LUFS), under the -9 limit | -11.0 LUFS, -1.2 dBTP | no | held |
 | `MIX_QUIET` | -11 dB (about -28 LUFS), above the -30 limit | -28.2 LUFS, -18.3 dBTP | no | held |
 
@@ -140,7 +140,7 @@ shot longer than five seconds is not a defect; it is an interview.
   the rate at which a random defect is caught.
 - The blind spots are two shapes, not a corpus: they show *that* shape-based checks
   misfire on quiet footage, not how often a real film trips them.
-- Wall clock for the whole matrix: 48.6 s.
+- Wall clock for the whole matrix: 47.2 s.
 
 ## Findings
 

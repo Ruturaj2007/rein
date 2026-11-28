@@ -408,6 +408,10 @@ def describe_plant(payload: dict, stats: list, code: str, fps: int, duration: fl
         parts.append(f"{black} black frames")
     if white:
         parts.append(f"{white} white frames")
+    if code == "WHITE_FLASH" and stats:
+        # the near-miss row is defined by a luma that is high but under the limit,
+        # so report the brightest frame's mean and not a frame count
+        parts.append(f"brightest frame mean {max(s.mean for s in stats):.0f}")
     if frozen:
         parts.append(f"{frozen} unchanged frames")
     if "MIX" in code or code == "TRUE_PEAK":
