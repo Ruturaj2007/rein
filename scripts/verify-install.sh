@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# R1-R3 of docs/release-checklist.md in one command.
+# R1-R3 and R5 of docs/release-checklist.md in one command.
 #
 # Why this exists: the suite fakes media through probe_fn and never builds a
 # wheel, so "425 tests pass" has coexisted with a wheel nobody installed. This
@@ -13,9 +13,10 @@
 #   REIN_VERIFY_DIR=DIR build and install in DIR instead of a fresh temp dir
 #
 # Exit status: 0 only if the wheel builds, twine accepts it, that wheel installs
-# into a clean venv, the installed command reports pyproject's version, and
-# `rein doctor` tells the truth from inside the wheel. Any failure exits 1 at
-# the failing command; nothing is skipped to make the run green.
+# into a clean venv, the installed command reports pyproject's version,
+# `rein doctor` tells the truth from inside the wheel, and the sdist carries
+# every file its README and docs point at. Any failure exits 1 at the failing
+# command; nothing is skipped to make the run green.
 
 set -euo pipefail
 
@@ -106,4 +107,18 @@ if ! grep -Eq '^whisper .*(faster-whisper|optional .index. extra)' "$WORK/doctor
 fi
 pass "whisper row names what is installed and what to install"
 
-printf '\nverify-install: R1-R3 green. A wheel built from %s installs and runs on a machine that never saw the source.\n' "$ROOT"
+printf '\nR5 — the sdist carries every file its README and docs point at\n'
+SDIST=$(find "$DIST" -maxdepth 1 -name '*.tar.gz' -print -quit)
+[[ -n $SDIST ]] || fail "build wrote no sdist into $DIST"
+SDIST_DIR=$WORK/sdist
+mkdir -p "$SDIST_DIR"
+run tar -xzf "$SDIST" -C "$SDIST_DIR"
+UNPACKED=$(find "$SDIST_DIR" -maxdepth 1 -mindepth 1 -type d -print -quit)
+[[ -n $UNPACKED ]] || fail "the sdist unpacked no root directory"
+# The check reads the rows it cares about (named files present, every local link
+# resolves), not the archive's listing, so a missing docs/editor.png fails here
+# rather than reaching a packager.
+run "$PY" "$ROOT/scripts/check-sdist-links.py" "$UNPACKED"
+pass "every named file is present and every local link resolves"
+
+printf '\nverify-install: R1-R3 and R5 green. A wheel built from %s installs and runs on a machine that never saw the source, and the sdist it also builds is complete.\n' "$ROOT"

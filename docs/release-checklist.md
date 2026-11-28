@@ -25,10 +25,14 @@ human step becomes five minutes of clicking instead of an evening of yak-shaving
       returns 0 even when a core row is missing (PROGRESS queue 14), so the script
       reports the status as informational and asserts the sidecar, whisper and
       traceback rows instead.
-- [ ] **R5. The sdist is complete.** Unpack it in a temp dir and check every path
+- [x] **R5. The sdist is complete.** Unpack it in a temp dir and check every path
       the README links to exists (CHANGELOG, CONTRIBUTING, SECURITY, `docs/*.md`,
       LICENSE). A packager who gets a sdist that points at missing files is a
-      lost user.
+      lost user. **Done 2026-11-28:** `MANIFEST.in` shipped `docs/*.md` but no
+      images, so the sdist's README linked `docs/editor.png` to a file the
+      archive lacked (plus three more from `docs/design.md`). `scripts/check-sdist-links.py`
+      now proves completeness and runs as the R5 section of
+      `scripts/verify-install.sh`.
 - [ ] **R6. Version consistency is checkable, not remembered.**
       `scripts/bump-version.py` gains a `--check` that compares the five places
       that name the version and fails on drift; CI or `verify-install.sh` runs
@@ -109,3 +113,16 @@ output that mattered.
   0.13.1', pyproject.toml says 'rein 9.9.9-planted'`; a `graphics/package.json`
   planted beside site-packages (so doctor believes the sidecar shipped) → exit 1
   `sidecar row does not say the sidecar is not shipped in the wheel`.
+- 2026-11-28 — **R5** — `bash scripts/verify-install.sh` → exit 0, its new R5
+  section prints
+  `+ tar -xzf .../dist/rein_video-0.13.1.tar.gz -C .../sdist`,
+  `checked 13 local links across 10 files under rein_video-0.13.1`,
+  `PASS — every named file is present and every local link resolves`. The check
+  found four dead links in the pre-fix sdist and exits 1 naming them:
+  `README.md: dead link -> docs/editor.png` and, from `docs/design.md`,
+  `ux-mockup.html`, `index-filmstrip.png`, `preview.png` — `MANIFEST.in`'s
+  `recursive-include docs *.md` shipped the prose and dropped every image it
+  shows. Fix: `recursive-include docs *.png` and `*.html`; the rebuilt sdist's
+  `docs/` now lists all four files. `twine check` never opened the archive, so
+  R1 was green throughout. Suite 433 passed, 1 skipped, same under
+  `env -u REIN_API_KEY -u TOKENHARBOR_API_KEY`.
