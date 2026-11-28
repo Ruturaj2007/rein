@@ -288,6 +288,28 @@ Folded into the tracks that own the artefact: old item 8
       the original index (as `add_clip`/`remove_clip` already do via `index`), with
       a test asserting media order survives an add/remove round-trip.
 
+- [ ] **22. "Keep only this part" costs the agent a wasted step on a one-clip
+      project.** `remove_clip` on the only base-track clip is refused with
+      `BASE_TRACK_EMPTY` ("the first video track is the base layer and needs at
+      least one clip"), which is correct, but the hint never says how to get the
+      wanted state: you trim that clip and delete the rest, a two-call dance with
+      no single verb. Evidence: the D2 quickstart run on a 142 s one-clip talk —
+      agent step `remove_clip {"track":"v1","clip_id":"talk"}` → error
+      `BASE_TRACK_EMPTY`, then `trim_clip` + five `add_clip`s. Acceptance: either
+      the hint names the trim-then-add path, or the agent surface gets one
+      "keep only source span X on this track" op (trim + drop the remainder, one
+      log record, exact inverse).
+
+- [ ] **23. `tighten`'s "nothing cut" advice sends the user to the wrong knob.**
+      After a track is already tightened, re-running says "no indexed pause of at
+      least 0.4s falls inside track 'v1' — see `get_silences`, or lower min_gap",
+      but the pauses are still in the index (29 of them) — they are simply
+      outside the kept source spans, so `min_gap` cannot help. Evidence: `rein
+      tighten knobs/project.json --track v1 --what both` on a tightened copy of
+      the D2 talk → that message for both silences and fillers. Acceptance: the
+      message distinguishes "no qualifying pauses in the kept spans" from "no
+      qualifying pauses at all", and drops the min_gap advice in the first case.
+
 ## Verification
 
 Audit runs, newest first: cursor — what was checked, verdict plus evidence.

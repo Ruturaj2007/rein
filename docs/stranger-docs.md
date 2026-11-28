@@ -20,10 +20,17 @@ the *prose around them* and links to those, never re-states them.
       the publish); the cut is `rein demo`, then `new`/`render`/`look` on your own
       files. The commands and the CPU/3.9 trap were run, not remembered — see the
       Log.
-- [ ] **D2. A quickstart with three real examples.** "Cut the silences out of a
+- [x] **D2. A quickstart with three real examples.** "Cut the silences out of a
       talk", "keep the best 60 seconds", "put a caption track on it" — each as a
       copy-pasteable block, each run at least once before it is written down, with
       the runtime and output size noted.
+      **Closed 2026-11-28:** `docs/quickstart.md`, linked from the README's
+      closing paragraph. All three run on one 141.6 s synthetic talk
+      (macOS `say` over `testsrc2`, 960×540@30): tighten 141.6 → 89.5 s in 0.3 s
+      and a 21 MB render in 6.1 s; `rein agent` on the free model 141.6 → 61.6 s
+      in 3.7 min and a 14 MB render in 4.9 s; `--captions` gives 35 cues, a
+      `mov_text` stream, 21 MB. Runtimes, sizes and every printed line in the
+      page come from those runs — see the Log.
 - [ ] **D3. Troubleshooting from the code's own refusals.** Take every refusal
       code the product can emit (validator, `OpError`, `CreateError`,
       `GraphicError`, agent errors) and write the sentence a stranger needs: what
@@ -65,3 +72,25 @@ symptom), and `rein demo`'s output location (`rein-demo/`, not the cwd). Filed
 queue 19: the demo's own render trips `BLACK_SPAN` + `FROZEN_SPAN` in `look
 --file`. Suite green before and after: 433 passed, 1 skipped, also under `env -u
 REIN_API_KEY -u TOKENHARBOR_API_KEY`.
+
+2026-11-28 D2 — `docs/quickstart.md`, three blocks, each run first. Footage: a
+141.6 s 960×540@30 talk built from macOS `say -v Samantha -r 175` over
+`testsrc2` (28 spoken sentences, 1.4 s gaps). (1) `rein new talk --media
+talk.mp4 --size 960x540` (0.28 s), `rein index` (23.6 s → 322 words, 29
+silences, 283 frames; a re-run on the unchanged project 0.03 s), `rein tighten
+--track v1` (0.32 s → 28 clips, 89.533 s,
+"cut 52.067 s"), `rein render` (6.1 s, 21 MB), `rein look --file` → OK,
+−16.2 LUFS; `--min-gap 0.8 --pad 0.25` → 61.4 s cut, 80.2 s left; `rein undo`
+restores the single 141.6 s clip; the same cut at 1920×1080 renders in 18.7 s to
+47 MB. (2) `rein agent … --auto --model deepseek-v4.1-flash:free` (220.6 s →
+61.567 s in six clips, anchored `word:talk:222.start` + 0.4 s dissolves),
+`rein render` 4.9 s / 14 MB, `look --file` OK at −16.5 LUFS; the same prompt at
+`--max-steps 12` stops at `STEP_LIMIT` with 24.4 s kept, which the page names.
+(3) `rein render --captions` (7.5 s, 21 MB, streams `h264`/`aac`/`mov_text`),
+`rein captions -o captions.srt` → 35 cues, 161 lines. Nothing in the page is
+remembered that was not printed by one of those commands. Two findings filed as
+queue 22 (a one-clip "keep only this part" pays for a refused `remove_clip`) and
+23 (`tighten`'s "nothing cut" advises `min_gap` when the pauses are merely
+outside the kept spans). README's closing paragraph now links the page, still 60
+lines. No code changed.
+

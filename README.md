@@ -55,6 +55,6 @@ rein index film/project.json
 rein preview film/project.json     # the editor on localhost, agent beside it
 ```
 
-Design, invariants and the honest limits: [`docs/design.md`](docs/design.md).
-File format, ops and log: [`docs/protocol.md`](docs/protocol.md). The contract an
-agent reads: `rein manual`.
+Design and honest limits: [`docs/design.md`](docs/design.md). Three worked edits,
+with the runtimes they took: [`docs/quickstart.md`](docs/quickstart.md). Format,
+ops and log: [`docs/protocol.md`](docs/protocol.md); an agent's contract: `rein manual`.
