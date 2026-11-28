@@ -134,13 +134,20 @@ or whose claim is false. It does not fix forward at 5am.
       downloads ~460 MB" notice) join the existing `NO_API_KEY`, each printed
       with a hint; one test per code in `test_cli.py`, `test_agent.py`,
       `test_index_extra.py`.
-- [ ] **4. Explain the 36-minute CI job.** One Ubuntu matrix job has taken ~35
+- [x] **4. Explain the 36-minute CI job.** One Ubuntu matrix job has taken ~35
       minutes with every step green while peers take ~1 minute. Measure
       (`.venv/bin/python -m pytest -q --durations=15`), read
       `.github/workflows/ci.yml` for the apt/ffmpeg step, and either fix it
       (cache, pin, drop the redundant install) or write the cause in
       `docs/ci.md`. Acceptance: a stated cause, plus a commit that fixes or
       documents it.
+      **Closed 2026-11-29:** the job was `ubuntu-latest · py3.13` in run
+      `42118829971` (2026-11-05, `f95801d`), 36m19s against peers of 1–2 min;
+      35m15s of it was the `apt-get install ffmpeg` step pulling 69.3 MB from a
+      stalling `azure.archive.ubuntu.com` (the suite was 38s). Cause, evidence
+      and the rejected fixes are in `docs/ci.md`; the `test` job now carries
+      `timeout-minutes: 20` so a stall fails red and visible instead of green at
+      36 minutes.
 - [ ] **5. Write the three missing op tests.** `remove_media` (including its
       inverse — a destructive op with no inverse test), `remove_track`,
       `set_markers`. Acceptance: each op named in a test, `add`/`remove`
@@ -498,6 +505,18 @@ Audit runs, newest first: cursor — what was checked, verdict plus evidence.
 ## Log
 
 Newest first. One line per run: date — item — what landed — verification.
+
+- 2026-11-29 00:10 — item 4 — the 36-minute CI job is explained and bounded.
+  It was `ubuntu-latest · py3.13` in run `42118829971` (2026-11-05): 36m19s
+  against peers of 1–2 min, of which 35m15s was the `apt-get install ffmpeg`
+  step pulling 69.3 MB from a stalling `azure.archive.ubuntu.com` mirror (stalls
+  of 2–6 min per package, one `Ign` refetch from another host); the suite itself
+  was 38s. `docs/ci.md` carries the evidence, why dropping/caching/pinning ffmpeg
+  do not apply (it is not on the runner image), and how to read CI per-job. The
+  `test` job gained `timeout-minutes: 20` so a future stall fails red at 20
+  minutes instead of hiding as a green 36-minute check. Verified: ci.yml parses
+  with the timeout on the job, `check-sdist-links.py` PASS across 14 files,
+  suite 433 passed, 1 skipped in 50.1s (unchanged).
 
 - 2026-11-28 11:30 — item 3 — the four first-run failures now name themselves
   with a stable code and a next step: `TOOL_MISSING` (a failed exec names

@@ -10,6 +10,10 @@ jobs:
   test:
     name: ${{ matrix.os }} · py${{ matrix.python }}
     runs-on: ${{ matrix.os }}
+    # A healthy run is ~2 min; 20 min bounds a stalling apt mirror (see
+    # docs/ci.md — one ubuntu job spent 35 min in `apt-get install ffmpeg` and
+    # still went green). Better a red job at 20 min than a green one at 36.
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
