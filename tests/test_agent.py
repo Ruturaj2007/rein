@@ -293,3 +293,24 @@ def test_empty_turn_is_an_error(project_path):
     result = run_agent(project_path, "look", client=client, probe_fn=fake_probe)
     assert not result["ok"]
     assert result["error"]["code"] == "EMPTY_RESPONSE"
+
+
+def test_refused_request_says_what_to_change(clean_provider_env, monkeypatch):
+    # A key with no credit (HTTP 402) is a first-run failure too: the raw provider
+    # body stays for debugging, but the hint has to name the setting to fix.
+    import io
+    import urllib.error
+
+    def refuse(request, timeout=None):
+        raise urllib.error.HTTPError(
+            request.full_url, 402, "Payment Required", {}, io.BytesIO(b'{"error":"balance_zero"}')
+        )
+
+    monkeypatch.setenv("REIN_API_KEY", "sk-broke")
+    client = OpenAIClient(api_key="sk-broke", base_url="https://example.test/v1", model="m")
+    monkeypatch.setattr("urllib.request.urlopen", refuse)
+    with pytest.raises(AgentError) as caught:
+        client.complete([{"role": "user", "content": "hi"}], [])
+    assert caught.value.code == "API_ERROR"
+    assert "balance_zero" in caught.value.message
+    assert "REIN_MODEL" in (caught.value.hint or "")

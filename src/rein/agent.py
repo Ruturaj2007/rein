@@ -24,6 +24,19 @@ DEFAULT_BASE_URL = "https://tokenharbor.ai/v1"
 DEFAULT_MODEL = "deepseek-v4.1-flash"
 DEFAULT_MAX_STEPS = 24
 
+# A refused request is a first-run failure, not a bug: say what to change.
+_HTTP_HINTS = {
+    401: "the API rejected the key: set REIN_API_KEY to a key your provider accepts",
+    402: "this key has no credit for this model: top up the account, or set REIN_MODEL to a model it can afford",
+    403: "this key is not allowed to use this model: set REIN_MODEL to a model the account can reach",
+    404: "no such endpoint or model: check REIN_BASE_URL and REIN_MODEL",
+    429: "rate limited: wait and retry, or use a different key",
+}
+
+
+def _http_hint(status: int) -> str | None:
+    return _HTTP_HINTS.get(status)
+
 
 class AgentError(Exception):
     def __init__(self, code: str, message: str, hint: str | None = None):
@@ -129,7 +142,9 @@ class OpenAIClient:
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", "replace")[:500]
             raise AgentError(
-                "API_ERROR", f"the model API returned HTTP {exc.code}: {detail}"
+                "API_ERROR",
+                f"the model API returned HTTP {exc.code}: {detail}",
+                _http_hint(exc.code),
             ) from None
         except urllib.error.URLError as exc:
             raise AgentError(
