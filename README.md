@@ -21,9 +21,8 @@ rein doctor              # each row is a tool, an optional piece, or a gap
 
 `[index]` brings faster-whisper, which `rein index` and captions need; everything
 else works without it. `rein-video` is not on PyPI yet and this repository is
-private, so two owner actions are all that separate this block from
-`pip install "rein-video[index]"` (R9 in
-[`docs/release-checklist.md`](docs/release-checklist.md)).
+private, so two owner actions separate this block from `pip install
+"rein-video[index]"` (R9 in [`docs/release-checklist.md`](docs/release-checklist.md)).
 
 ## Cut something
 
@@ -56,5 +55,6 @@ rein preview film/project.json     # the editor on localhost, agent beside it
 ```
 
 Design and honest limits: [`docs/design.md`](docs/design.md). Three worked edits,
-with the runtimes they took: [`docs/quickstart.md`](docs/quickstart.md). Format,
-ops and log: [`docs/protocol.md`](docs/protocol.md); an agent's contract: `rein manual`.
+with runtimes: [`docs/quickstart.md`](docs/quickstart.md). Every refusal code and
+its fix: [`docs/troubleshooting.md`](docs/troubleshooting.md). Format and ops:
+[`docs/protocol.md`](docs/protocol.md); an agent's contract: `rein manual`.

@@ -31,11 +31,24 @@ the *prose around them* and links to those, never re-states them.
       in 3.7 min and a 14 MB render in 4.9 s; `--captions` gives 35 cues, a
       `mov_text` stream, 21 MB. Runtimes, sizes and every printed line in the
       page come from those runs — see the Log.
-- [ ] **D3. Troubleshooting from the code's own refusals.** Take every refusal
+- [x] **D3. Troubleshooting from the code's own refusals.** Take every refusal
       code the product can emit (validator, `OpError`, `CreateError`,
       `GraphicError`, agent errors) and write the sentence a stranger needs: what
       it means, the most likely cause, the command that fixes it. This is the
       document that decides whether a stuck user files an issue or leaves.
+      **Closed 2026-11-29:** `docs/troubleshooting.md`, linked from the README's
+      closing paragraph. Ten tables grouped by where the code comes from —
+      machine, `validate`, create/import, edit, anchors, `look --file`, index,
+      graphics, agent, editor — one row per code with meaning and the command
+      that clears it. The list comes from an AST sweep of the twelve error
+      classes (227 raise sites); the twelve render-check codes carry their
+      severity, because `[ERROR ...]` exits 1 and `[WARN ...]` exits 0. Every
+      printed line in the page was produced by a run on 960×540 synthetic
+      footage: 22 validator variants, the create/import refusals, the anchor
+      refusals, nine deliberately broken renders, a corrupt and a stale index,
+      a real 401 and a missing key. Three defects the runs exposed are in the
+      queue (33–35) — notably `rein index` does not repair a corrupt index, so
+      the page says to delete it.
 - [ ] **D4. The MCP page for a developer.** What `rein mcp` gives an agent that raw
       ffmpeg does not: validated ops, exact inverses, anchors. One working config
       snippet, one 20-line example that opens, edits, undoes and renders. Every
@@ -94,3 +107,22 @@ queue 22 (a one-clip "keep only this part" pays for a refused `remove_clip`) and
 outside the kept spans). README's closing paragraph now links the page, still 60
 lines. No code changed.
 
+
+2026-11-29 D3 — `docs/troubleshooting.md`, one row per refusal code, and every
+row that shows printed output produced by a run. Codes came from an AST sweep of
+the twelve error classes (227 raise sites) plus the twelve `look --file` codes;
+commands run: `rein doctor`, `rein --help`, `rein new` (existing dir, missing
+media, a text file, `--size 1920x1081`, `--fps 0`, audio only, a folder), `rein
+add` (no files, missing file, unreadable file), `rein validate` on 22 hand-broken
+variants (overlap, layout on base, empty base, transitions ×6, fades, kinds, ids,
+layouts, gain, markers, sample rate), `rein validate` on a missing path, bad JSON
+and `{"name":"x"}`, `rein new --force` to fix an odd size, `rein place` (bad
+track, bad clip, base track), `rein transition` (first clip; and after trimming
+both sides, which lands a 0.5 s dissolve), `rein graphic` (unknown composition,
+empty text, unknown prop, `--list`), `rein index` (fresh, on a corrupt DB, on a
+stale schema), `rein digest` (before any index, stale, corrupt), `rein render`
+with `ffmpeg` off `PATH`, `rein agent` without a key, with a bogus key (a real
+401) and without `--auto`, and `rein look --file` on nine deliberate breaks
+(short, muted, hot, flash, frozen, black gap, mostly black, silent, 25 fps,
+480×270) with their exit codes. Three findings filed as queue 33–35; the page
+claims nothing the runs did not print. README still 60 lines.

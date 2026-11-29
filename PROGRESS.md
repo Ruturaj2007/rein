@@ -445,6 +445,41 @@ Folded into the tracks that own the artefact: old item 8
 
 - [ ] **32. Re-indexing a take silently re-points every `word:` address, and nothing warns.** A `word:<media>:<n>.start` anchor is a pointer into the recognizer's *word list*, and the only staleness guard rein has is the index schema version (`source_index.py:52`, `tools.py:51`). Replace the media with a degraded recording of the same words and re-index, and the recognizer emits a different number of words: a single insertion or deletion slides every later index, so the anchor still resolves and now cuts in the wrong place — the silent failure, not a refusal. Evidence (H3, `docs/index-degradation.md`, 2026-11-29): on a 40 s take at 5 dB SNR + 120 ms echo, **88 of 133 addresses the clean index answered (66%) pointed at a different spoken word**, while WER was only 11.8%; at 0 dB SNR + 8 kHz band-limit, 48% wrong. Across all 19 variants only **1 address refused** — the loud failure barely ever happens. Acceptance: `rein index` (or `resolve`) detects that a plan's `word:`/`shot:` addresses were written against a different word list than the one on disk — e.g. by storing a per-media word-count/caption hash (or the media sha at authoring time) and surfacing a `WORD_INDEX_CHANGED` warning that names the anchors — so a re-indexed take fails loudly instead of cutting in the wrong place. Repair track; measured, not fixed, by H3.
 
+- [ ] **33. `rein new` writes a project it would refuse to validate.** `rein new
+      oddsize --media take-a.mp4 --size 1920x1081` prints `created
+      oddsize/project.json`, exit 0, and the next `rein validate` says
+      `[ERROR PROJECT_SIZE] width/height: output dimensions must be even for
+      H.264`; `--fps 0` likewise creates, then `[ERROR PROJECT_FPS] fps must be
+      between 1 and 120, got 0`. Evidence: 2026-11-29 docs shift, both runs on
+      synthetic 960x540 footage. The project can therefore exist in a state no
+      verb accepts, and the first symptom is a render that refuses. Acceptance:
+      `rein new` validates before it writes and refuses with the validator's own
+      code and hint (or writes and reports the warning), so `created` never
+      prints beside an invalid file. Found by D3.
+- [ ] **34. A directory where the project file belongs is an uncaught
+      `IsADirectoryError`.** `rein validate base`, `rein render base` and `rein
+      add base somefile.mp4` all end in `IsADirectoryError: [Errno 21] Is a
+      directory: 'base'` raised from `project.load_project` (json.loads of
+      `path.read_text()`), because the only guard there is `FileNotFoundError`
+      and `json.JSONDecodeError`, while `ProjectFileError` (`NOT_A_PROJECT`, with
+      a hint) already exists for exactly this case. Evidence: 2026-11-29 docs
+      shift; all three verbs printed the traceback, and `rein new`'s own next-step
+      text names `project.json` so a folder is a plausible slip. Acceptance:
+      `load_project` catches `OSError` (or checks `is_dir`) and raises
+      `ProjectFileError`, with a test asserting `NOT_A_PROJECT`. Found by D3.
+- [ ] **35. A corrupt `.rein/index.sqlite` is a traceback, not an index
+      refusal — and `rein index` cannot repair it.** `rein digest` on a truncated
+      index says `could not read the index: file is not a database`
+      (`INDEX_UNREADABLE`), but the hint names no action, and `rein index
+      project.json` then dies inside SQLite: `File ".../indexer.py", line 152, in
+      connect` / `conn.execute("PRAGMA journal_mode=WAL")` /
+      `sqlite3.DatabaseError: file is not a database`. Deleting
+      `.rein/index.sqlite` and re-indexing works (verified, 4.85 s). Evidence:
+      2026-11-29 docs shift, by overwriting the DB with 4 KB of `/dev/urandom`.
+      Acceptance: `connect()` maps a corrupt file to `INDEX_UNREADABLE` with the
+      delete-and-rebuild hint (or rebuilds in place), so the documented fix is
+      `rein index` and not `rm`. Found by D3.
+
 ## Verification
 
 Audit runs, newest first: cursor — what was checked, verdict plus evidence.
