@@ -210,6 +210,19 @@ Folded into the tracks that own the artefact: old item 8
 (`scripts/long-footage-report.py`) → **P1**; old item 11 (the 60-second demo) →
 **P3**. Two tracks building the same script is how a night ends in a revert.
 
+- [ ] **33. Two editors on one project fight over one preview proxy.** The proxy
+      is one file per project (`.rein/preview/preview.mp4`), so a second
+      `rein preview` — another port, another window, or a script that forgot to
+      shut its server down — rewrites the file the first server is streaming.
+      Evidence (2026-11-29, P3): with two leftover servers on the same project a
+      demo beat failed with `preview.status: error` from `/api/state`; the same
+      run with no other server passed all seven beats. Acceptance: either the
+      snapshot becomes per-port (`.rein/preview/<port>/…`) or the workspace
+      refuses to start while another live server holds the project, plus one
+      line in `docs/harness.md` saying which editors may share a project. Not
+      established as the cause of the one Undo click that did not land the same
+      evening (the script now asserts the undo instead of trusting the click).
+
 - [HOLD] **10. Persist refused edits, not only landed ones.** The validator's
       refusals die in the caller: `.rein/ops.jsonl` records what landed and what
       was undone, so a refused proposal leaves no trace anywhere. rein's claim is
@@ -567,6 +580,18 @@ Audit runs, newest first: cursor — what was checked, verdict plus evidence.
 ## Log
 
 Newest first. One line per run: date — item — what landed — verification.
+
+- 2026-11-29 18:22 — **proof / P3** — `scripts/demo-capture.sh`: a 67.1s screen
+  capture of the served editor, scripted so it re-shoots after any change.
+  Seven asserted beats (fades, two trims 1:00.0→0:58.0, a 0.4s dissolve, a real
+  Undo-button click, a refused `NO_CLIP` with `project.json` byte-identical, the
+  op log, the render, the render played back, an end card of measured numbers).
+  Measured: capture 1600x900, 2014 frames, 67.1s, h264/aac at −32.1 LUFS; the
+  cut it renders 58.0s/1740 frames in 9.02s, `look --file` clean at −21.77 LUFS;
+  contact sheet 1950x988, 12 tiles. Artefacts in `~/.cache/rein-demo/`
+  (`demo.mp4`, `contact-sheet.png`, `film/out.mp4`). Suite 436 passed, 1 skipped
+  (also under `env -u REIN_API_KEY -u TOKENHARBOR_API_KEY`). Files queue 33
+  (two servers, one proxy) and notes that `look` on a dark capture is queue 27.
 
 - 2026-11-29 11:38 — **proof / P2** — re-landed `scripts/smoke-e2e.sh` (queue 16)
   so its artefact survives the run, the defect that reverted `8f030c1`. It now
