@@ -480,6 +480,26 @@ Folded into the tracks that own the artefact: old item 8
       delete-and-rebuild hint (or rebuilds in place), so the documented fix is
       `rein index` and not `rm`. Found by D3.
 
+- [ ] **36. A busy port is a traceback, not a refusal.** `rein preview --port N`
+      when something already listens on N dies inside `socketserver` with
+      `OSError: [Errno 48] Address already in use` and a full Python traceback,
+      exit 1 — no stable code, no hint, on the verb most likely to be run twice.
+      Evidence (2026-11-29, H4): bound a socket, then
+      `.venv/bin/rein preview --no-browser --port <that port>` → traceback ending
+      `OSError: [Errno 48] Address already in use`, exit 1. Acceptance: a
+      `PORT_IN_USE` refusal whose hint names the fix (`--port 0` picks a free
+      port, or the next one tried), per the house rule that every first-run
+      failure is a named code plus a hint.
+
+- [ ] **37. The PyPI classifiers stop at 3.13 while 3.14 is measured working.**
+      `pyproject.toml` lists `Programming Language :: Python :: 3.11/3.12/3.13`
+      and no 3.14, although H4 installed and ran the wheel and the sdist on
+      3.14.7 in every column (doctor, preview, manual, app_dist). A stranger on
+      3.14 reads the project page as unsupported. Evidence:
+      `docs/install-matrix.md`, rows `3.14.7`. Acceptance: add the 3.14
+      classifier and the equivalent Trove entry, or cap `requires-python`; either
+      way the metadata matches what the matrix measured.
+
 ## Verification
 
 Audit runs, newest first: cursor — what was checked, verdict plus evidence.
@@ -711,6 +731,10 @@ Newest first. One line per run: date — item — what landed — verification.
   `pip install "rein-video[index]"` and no traceback. Suite 425 passed, 1 skipped
   in 39.2s, same under `env -u REIN_API_KEY -u TOKENHARBOR_API_KEY`; 4 new tests
   in `tests/test_index_extra.py`.
+- 2026-11-29 — H4 — install matrix: `scripts/install-matrix.py` +
+  `docs/install-matrix.md` + `docs/install-matrix.json`; 4 interpreters ×
+  {wheel, sdist} × {base, `[index]`} = **16/16 green**, 3/3 mutant wheels caught
+  by the columns they were built to break; queue 36 and 37 filed.
 - 2026-11-27 — item 1 — preview POST routes now require a loopback `Host`
   (`127.0.0.1`, `localhost`, `[::1]`, any port) before `_cross_origin` looks at
   `Origin`, closing the DNS-rebinding edit hole; 20 new tests (7 marginal, 10

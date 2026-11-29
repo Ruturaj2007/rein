@@ -1,0 +1,1501 @@
+{
+  "wanted": "0.13.1",
+  "wheel": "rein_video-0.13.1-py3-none-any.whl",
+  "mach": "Darwin 27.2.0 arm64, python 3.14.7",
+  "seconds": 547.7916670829873,
+  "cells": [
+    {
+      "interpreter": "py3.11",
+      "version": "3.11.16",
+      "variant": "wheel",
+      "packages": {
+        "numpy": "2.4.6",
+        "pillow": "13.0.0",
+        "pydantic": "2.14.4"
+      },
+      "venv_mb": 89.0,
+      "install_s": 10.112224584037904,
+      "checks": [
+        {
+          "name": "venv",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "pip install",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein command",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "import rein",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "--version",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "doctor",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein new",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein validate",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein manual",
+          "ok": true,
+          "detail": "7812 chars"
+        },
+        {
+          "name": "app_dist in wheel",
+          "ok": true,
+          "detail": "2 asset refs, largest 588103 B"
+        },
+        {
+          "name": "preview start screen",
+          "ok": true,
+          "detail": "GET / -> 200, /api/state -> 200"
+        },
+        {
+          "name": "start-screen state",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "preview serves the bundle",
+          "ok": true,
+          "detail": "/app/assets/index-BUxKIyNH.js -> 200, 588103 B"
+        },
+        {
+          "name": "preview of a new project",
+          "ok": true,
+          "detail": "GET / -> 200, preview.status -> 'idle'"
+        },
+        {
+          "name": "index refusal names the pip line",
+          "ok": true,
+          "detail": "REFUSED: transcription needs the optional `index` extra: pip install \"rein-video[index]\" (from a checkout: pip install -e \".[index]\")"
+        }
+      ]
+    },
+    {
+      "interpreter": "py3.11",
+      "version": "3.11.16",
+      "variant": "wheel+index",
+      "packages": {
+        "ctranslate2": "4.9.1",
+        "faster-whisper": "1.2.1",
+        "numpy": "2.4.6",
+        "onnxruntime": "1.32.0",
+        "pillow": "13.0.0",
+        "pydantic": "2.14.4",
+        "tokenizers": "0.23.3"
+      },
+      "venv_mb": 272.0,
+      "install_s": 37.38500245800242,
+      "checks": [
+        {
+          "name": "venv",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "pip install",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein command",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "import rein",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "--version",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "doctor",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein new",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein validate",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein manual",
+          "ok": true,
+          "detail": "7812 chars"
+        },
+        {
+          "name": "app_dist in wheel",
+          "ok": true,
+          "detail": "2 asset refs, largest 588103 B"
+        },
+        {
+          "name": "preview start screen",
+          "ok": true,
+          "detail": "GET / -> 200, /api/state -> 200"
+        },
+        {
+          "name": "start-screen state",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "preview serves the bundle",
+          "ok": true,
+          "detail": "/app/assets/index-BUxKIyNH.js -> 200, 588103 B"
+        },
+        {
+          "name": "preview of a new project",
+          "ok": true,
+          "detail": "GET / -> 200, preview.status -> 'idle'"
+        },
+        {
+          "name": "faster_whisper imports",
+          "ok": true,
+          "detail": ""
+        }
+      ]
+    },
+    {
+      "interpreter": "py3.11",
+      "version": "3.11.16",
+      "variant": "sdist",
+      "packages": {
+        "numpy": "2.4.6",
+        "pillow": "13.0.0",
+        "pydantic": "2.14.4"
+      },
+      "venv_mb": 89.0,
+      "install_s": 11.979315957985818,
+      "checks": [
+        {
+          "name": "venv",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "pip install",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein command",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "import rein",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "--version",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "doctor",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein new",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein validate",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein manual",
+          "ok": true,
+          "detail": "7812 chars"
+        },
+        {
+          "name": "app_dist in wheel",
+          "ok": true,
+          "detail": "2 asset refs, largest 588103 B"
+        },
+        {
+          "name": "preview start screen",
+          "ok": true,
+          "detail": "GET / -> 200, /api/state -> 200"
+        },
+        {
+          "name": "start-screen state",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "preview serves the bundle",
+          "ok": true,
+          "detail": "/app/assets/index-BUxKIyNH.js -> 200, 588103 B"
+        },
+        {
+          "name": "preview of a new project",
+          "ok": true,
+          "detail": "GET / -> 200, preview.status -> 'idle'"
+        },
+        {
+          "name": "index refusal names the pip line",
+          "ok": true,
+          "detail": "REFUSED: transcription needs the optional `index` extra: pip install \"rein-video[index]\" (from a checkout: pip install -e \".[index]\")"
+        }
+      ]
+    },
+    {
+      "interpreter": "py3.11",
+      "version": "3.11.16",
+      "variant": "sdist+index",
+      "packages": {
+        "ctranslate2": "4.9.1",
+        "faster-whisper": "1.2.1",
+        "numpy": "2.4.6",
+        "onnxruntime": "1.32.0",
+        "pillow": "13.0.0",
+        "pydantic": "2.14.4",
+        "tokenizers": "0.23.3"
+      },
+      "venv_mb": 272.0,
+      "install_s": 39.41823437495623,
+      "checks": [
+        {
+          "name": "venv",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "pip install",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein command",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "import rein",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "--version",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "doctor",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein new",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein validate",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein manual",
+          "ok": true,
+          "detail": "7812 chars"
+        },
+        {
+          "name": "app_dist in wheel",
+          "ok": true,
+          "detail": "2 asset refs, largest 588103 B"
+        },
+        {
+          "name": "preview start screen",
+          "ok": true,
+          "detail": "GET / -> 200, /api/state -> 200"
+        },
+        {
+          "name": "start-screen state",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "preview serves the bundle",
+          "ok": true,
+          "detail": "/app/assets/index-BUxKIyNH.js -> 200, 588103 B"
+        },
+        {
+          "name": "preview of a new project",
+          "ok": true,
+          "detail": "GET / -> 200, preview.status -> 'idle'"
+        },
+        {
+          "name": "faster_whisper imports",
+          "ok": true,
+          "detail": ""
+        }
+      ]
+    },
+    {
+      "interpreter": "py3.12",
+      "version": "3.12.16",
+      "variant": "wheel",
+      "packages": {
+        "numpy": "2.5.5",
+        "pillow": "13.0.0",
+        "pydantic": "2.14.4"
+      },
+      "venv_mb": 72.0,
+      "install_s": 9.682086916000117,
+      "checks": [
+        {
+          "name": "venv",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "pip install",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein command",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "import rein",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "--version",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "doctor",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein new",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein validate",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein manual",
+          "ok": true,
+          "detail": "7812 chars"
+        },
+        {
+          "name": "app_dist in wheel",
+          "ok": true,
+          "detail": "2 asset refs, largest 588103 B"
+        },
+        {
+          "name": "preview start screen",
+          "ok": true,
+          "detail": "GET / -> 200, /api/state -> 200"
+        },
+        {
+          "name": "start-screen state",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "preview serves the bundle",
+          "ok": true,
+          "detail": "/app/assets/index-BUxKIyNH.js -> 200, 588103 B"
+        },
+        {
+          "name": "preview of a new project",
+          "ok": true,
+          "detail": "GET / -> 200, preview.status -> 'idle'"
+        },
+        {
+          "name": "index refusal names the pip line",
+          "ok": true,
+          "detail": "REFUSED: transcription needs the optional `index` extra: pip install \"rein-video[index]\" (from a checkout: pip install -e \".[index]\")"
+        }
+      ]
+    },
+    {
+      "interpreter": "py3.12",
+      "version": "3.12.16",
+      "variant": "wheel+index",
+      "packages": {
+        "ctranslate2": "4.9.1",
+        "faster-whisper": "1.2.1",
+        "numpy": "2.5.5",
+        "onnxruntime": "1.32.0",
+        "pillow": "13.0.0",
+        "pydantic": "2.14.4",
+        "tokenizers": "0.23.3"
+      },
+      "venv_mb": 250.0,
+      "install_s": 35.96736858400982,
+      "checks": [
+        {
+          "name": "venv",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "pip install",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein command",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "import rein",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "--version",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "doctor",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein new",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein validate",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein manual",
+          "ok": true,
+          "detail": "7812 chars"
+        },
+        {
+          "name": "app_dist in wheel",
+          "ok": true,
+          "detail": "2 asset refs, largest 588103 B"
+        },
+        {
+          "name": "preview start screen",
+          "ok": true,
+          "detail": "GET / -> 200, /api/state -> 200"
+        },
+        {
+          "name": "start-screen state",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "preview serves the bundle",
+          "ok": true,
+          "detail": "/app/assets/index-BUxKIyNH.js -> 200, 588103 B"
+        },
+        {
+          "name": "preview of a new project",
+          "ok": true,
+          "detail": "GET / -> 200, preview.status -> 'idle'"
+        },
+        {
+          "name": "faster_whisper imports",
+          "ok": true,
+          "detail": ""
+        }
+      ]
+    },
+    {
+      "interpreter": "py3.12",
+      "version": "3.12.16",
+      "variant": "sdist",
+      "packages": {
+        "numpy": "2.5.5",
+        "pillow": "13.0.0",
+        "pydantic": "2.14.4"
+      },
+      "venv_mb": 72.0,
+      "install_s": 11.367259124992415,
+      "checks": [
+        {
+          "name": "venv",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "pip install",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein command",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "import rein",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "--version",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "doctor",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein new",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein validate",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein manual",
+          "ok": true,
+          "detail": "7812 chars"
+        },
+        {
+          "name": "app_dist in wheel",
+          "ok": true,
+          "detail": "2 asset refs, largest 588103 B"
+        },
+        {
+          "name": "preview start screen",
+          "ok": true,
+          "detail": "GET / -> 200, /api/state -> 200"
+        },
+        {
+          "name": "start-screen state",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "preview serves the bundle",
+          "ok": true,
+          "detail": "/app/assets/index-BUxKIyNH.js -> 200, 588103 B"
+        },
+        {
+          "name": "preview of a new project",
+          "ok": true,
+          "detail": "GET / -> 200, preview.status -> 'idle'"
+        },
+        {
+          "name": "index refusal names the pip line",
+          "ok": true,
+          "detail": "REFUSED: transcription needs the optional `index` extra: pip install \"rein-video[index]\" (from a checkout: pip install -e \".[index]\")"
+        }
+      ]
+    },
+    {
+      "interpreter": "py3.12",
+      "version": "3.12.16",
+      "variant": "sdist+index",
+      "packages": {
+        "ctranslate2": "4.9.1",
+        "faster-whisper": "1.2.1",
+        "numpy": "2.5.5",
+        "onnxruntime": "1.32.0",
+        "pillow": "13.0.0",
+        "pydantic": "2.14.4",
+        "tokenizers": "0.23.3"
+      },
+      "venv_mb": 250.0,
+      "install_s": 37.653112249972764,
+      "checks": [
+        {
+          "name": "venv",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "pip install",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein command",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "import rein",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "--version",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "doctor",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein new",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein validate",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein manual",
+          "ok": true,
+          "detail": "7812 chars"
+        },
+        {
+          "name": "app_dist in wheel",
+          "ok": true,
+          "detail": "2 asset refs, largest 588103 B"
+        },
+        {
+          "name": "preview start screen",
+          "ok": true,
+          "detail": "GET / -> 200, /api/state -> 200"
+        },
+        {
+          "name": "start-screen state",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "preview serves the bundle",
+          "ok": true,
+          "detail": "/app/assets/index-BUxKIyNH.js -> 200, 588103 B"
+        },
+        {
+          "name": "preview of a new project",
+          "ok": true,
+          "detail": "GET / -> 200, preview.status -> 'idle'"
+        },
+        {
+          "name": "faster_whisper imports",
+          "ok": true,
+          "detail": ""
+        }
+      ]
+    },
+    {
+      "interpreter": "py3.13",
+      "version": "3.13.15",
+      "variant": "wheel",
+      "packages": {
+        "numpy": "2.5.5",
+        "pillow": "13.0.0",
+        "pydantic": "2.14.4"
+      },
+      "venv_mb": 72.0,
+      "install_s": 10.228996250021737,
+      "checks": [
+        {
+          "name": "venv",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "pip install",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein command",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "import rein",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "--version",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "doctor",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein new",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein validate",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein manual",
+          "ok": true,
+          "detail": "7812 chars"
+        },
+        {
+          "name": "app_dist in wheel",
+          "ok": true,
+          "detail": "2 asset refs, largest 588103 B"
+        },
+        {
+          "name": "preview start screen",
+          "ok": true,
+          "detail": "GET / -> 200, /api/state -> 200"
+        },
+        {
+          "name": "start-screen state",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "preview serves the bundle",
+          "ok": true,
+          "detail": "/app/assets/index-BUxKIyNH.js -> 200, 588103 B"
+        },
+        {
+          "name": "preview of a new project",
+          "ok": true,
+          "detail": "GET / -> 200, preview.status -> 'idle'"
+        },
+        {
+          "name": "index refusal names the pip line",
+          "ok": true,
+          "detail": "REFUSED: transcription needs the optional `index` extra: pip install \"rein-video[index]\" (from a checkout: pip install -e \".[index]\")"
+        }
+      ]
+    },
+    {
+      "interpreter": "py3.13",
+      "version": "3.13.15",
+      "variant": "wheel+index",
+      "packages": {
+        "ctranslate2": "4.9.1",
+        "faster-whisper": "1.2.1",
+        "numpy": "2.5.5",
+        "onnxruntime": "1.32.0",
+        "pillow": "13.0.0",
+        "pydantic": "2.14.4",
+        "tokenizers": "0.23.3"
+      },
+      "venv_mb": 250.0,
+      "install_s": 38.257675917004235,
+      "checks": [
+        {
+          "name": "venv",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "pip install",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein command",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "import rein",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "--version",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "doctor",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein new",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein validate",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein manual",
+          "ok": true,
+          "detail": "7812 chars"
+        },
+        {
+          "name": "app_dist in wheel",
+          "ok": true,
+          "detail": "2 asset refs, largest 588103 B"
+        },
+        {
+          "name": "preview start screen",
+          "ok": true,
+          "detail": "GET / -> 200, /api/state -> 200"
+        },
+        {
+          "name": "start-screen state",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "preview serves the bundle",
+          "ok": true,
+          "detail": "/app/assets/index-BUxKIyNH.js -> 200, 588103 B"
+        },
+        {
+          "name": "preview of a new project",
+          "ok": true,
+          "detail": "GET / -> 200, preview.status -> 'idle'"
+        },
+        {
+          "name": "faster_whisper imports",
+          "ok": true,
+          "detail": ""
+        }
+      ]
+    },
+    {
+      "interpreter": "py3.13",
+      "version": "3.13.15",
+      "variant": "sdist",
+      "packages": {
+        "numpy": "2.5.5",
+        "pillow": "13.0.0",
+        "pydantic": "2.14.4"
+      },
+      "venv_mb": 72.0,
+      "install_s": 12.580461292003747,
+      "checks": [
+        {
+          "name": "venv",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "pip install",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein command",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "import rein",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "--version",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "doctor",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein new",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein validate",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein manual",
+          "ok": true,
+          "detail": "7812 chars"
+        },
+        {
+          "name": "app_dist in wheel",
+          "ok": true,
+          "detail": "2 asset refs, largest 588103 B"
+        },
+        {
+          "name": "preview start screen",
+          "ok": true,
+          "detail": "GET / -> 200, /api/state -> 200"
+        },
+        {
+          "name": "start-screen state",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "preview serves the bundle",
+          "ok": true,
+          "detail": "/app/assets/index-BUxKIyNH.js -> 200, 588103 B"
+        },
+        {
+          "name": "preview of a new project",
+          "ok": true,
+          "detail": "GET / -> 200, preview.status -> 'idle'"
+        },
+        {
+          "name": "index refusal names the pip line",
+          "ok": true,
+          "detail": "REFUSED: transcription needs the optional `index` extra: pip install \"rein-video[index]\" (from a checkout: pip install -e \".[index]\")"
+        }
+      ]
+    },
+    {
+      "interpreter": "py3.13",
+      "version": "3.13.15",
+      "variant": "sdist+index",
+      "packages": {
+        "ctranslate2": "4.9.1",
+        "faster-whisper": "1.2.1",
+        "numpy": "2.5.5",
+        "onnxruntime": "1.32.0",
+        "pillow": "13.0.0",
+        "pydantic": "2.14.4",
+        "tokenizers": "0.23.3"
+      },
+      "venv_mb": 250.0,
+      "install_s": 40.22303470800398,
+      "checks": [
+        {
+          "name": "venv",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "pip install",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein command",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "import rein",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "--version",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "doctor",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein new",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein validate",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein manual",
+          "ok": true,
+          "detail": "7812 chars"
+        },
+        {
+          "name": "app_dist in wheel",
+          "ok": true,
+          "detail": "2 asset refs, largest 588103 B"
+        },
+        {
+          "name": "preview start screen",
+          "ok": true,
+          "detail": "GET / -> 200, /api/state -> 200"
+        },
+        {
+          "name": "start-screen state",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "preview serves the bundle",
+          "ok": true,
+          "detail": "/app/assets/index-BUxKIyNH.js -> 200, 588103 B"
+        },
+        {
+          "name": "preview of a new project",
+          "ok": true,
+          "detail": "GET / -> 200, preview.status -> 'idle'"
+        },
+        {
+          "name": "faster_whisper imports",
+          "ok": true,
+          "detail": ""
+        }
+      ]
+    },
+    {
+      "interpreter": "py3.14",
+      "version": "3.14.7",
+      "variant": "wheel",
+      "packages": {
+        "numpy": "2.5.5",
+        "pillow": "13.0.0",
+        "pydantic": "2.14.4"
+      },
+      "venv_mb": 73.0,
+      "install_s": 10.727363665995654,
+      "checks": [
+        {
+          "name": "venv",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "pip install",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein command",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "import rein",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "--version",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "doctor",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein new",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein validate",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein manual",
+          "ok": true,
+          "detail": "7812 chars"
+        },
+        {
+          "name": "app_dist in wheel",
+          "ok": true,
+          "detail": "2 asset refs, largest 588103 B"
+        },
+        {
+          "name": "preview start screen",
+          "ok": true,
+          "detail": "GET / -> 200, /api/state -> 200"
+        },
+        {
+          "name": "start-screen state",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "preview serves the bundle",
+          "ok": true,
+          "detail": "/app/assets/index-BUxKIyNH.js -> 200, 588103 B"
+        },
+        {
+          "name": "preview of a new project",
+          "ok": true,
+          "detail": "GET / -> 200, preview.status -> 'idle'"
+        },
+        {
+          "name": "index refusal names the pip line",
+          "ok": true,
+          "detail": "REFUSED: transcription needs the optional `index` extra: pip install \"rein-video[index]\" (from a checkout: pip install -e \".[index]\")"
+        }
+      ]
+    },
+    {
+      "interpreter": "py3.14",
+      "version": "3.14.7",
+      "variant": "wheel+index",
+      "packages": {
+        "ctranslate2": "4.9.1",
+        "faster-whisper": "1.2.1",
+        "numpy": "2.5.5",
+        "onnxruntime": "1.32.0",
+        "pillow": "13.0.0",
+        "pydantic": "2.14.4",
+        "tokenizers": "0.23.3"
+      },
+      "venv_mb": 253.0,
+      "install_s": 38.966201167029794,
+      "checks": [
+        {
+          "name": "venv",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "pip install",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein command",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "import rein",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "--version",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "doctor",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein new",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein validate",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein manual",
+          "ok": true,
+          "detail": "7812 chars"
+        },
+        {
+          "name": "app_dist in wheel",
+          "ok": true,
+          "detail": "2 asset refs, largest 588103 B"
+        },
+        {
+          "name": "preview start screen",
+          "ok": true,
+          "detail": "GET / -> 200, /api/state -> 200"
+        },
+        {
+          "name": "start-screen state",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "preview serves the bundle",
+          "ok": true,
+          "detail": "/app/assets/index-BUxKIyNH.js -> 200, 588103 B"
+        },
+        {
+          "name": "preview of a new project",
+          "ok": true,
+          "detail": "GET / -> 200, preview.status -> 'idle'"
+        },
+        {
+          "name": "faster_whisper imports",
+          "ok": true,
+          "detail": ""
+        }
+      ]
+    },
+    {
+      "interpreter": "py3.14",
+      "version": "3.14.7",
+      "variant": "sdist",
+      "packages": {
+        "numpy": "2.5.5",
+        "pillow": "13.0.0",
+        "pydantic": "2.14.4"
+      },
+      "venv_mb": 73.0,
+      "install_s": 12.819090750010218,
+      "checks": [
+        {
+          "name": "venv",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "pip install",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein command",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "import rein",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "--version",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "doctor",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein new",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein validate",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein manual",
+          "ok": true,
+          "detail": "7812 chars"
+        },
+        {
+          "name": "app_dist in wheel",
+          "ok": true,
+          "detail": "2 asset refs, largest 588103 B"
+        },
+        {
+          "name": "preview start screen",
+          "ok": true,
+          "detail": "GET / -> 200, /api/state -> 200"
+        },
+        {
+          "name": "start-screen state",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "preview serves the bundle",
+          "ok": true,
+          "detail": "/app/assets/index-BUxKIyNH.js -> 200, 588103 B"
+        },
+        {
+          "name": "preview of a new project",
+          "ok": true,
+          "detail": "GET / -> 200, preview.status -> 'idle'"
+        },
+        {
+          "name": "index refusal names the pip line",
+          "ok": true,
+          "detail": "REFUSED: transcription needs the optional `index` extra: pip install \"rein-video[index]\" (from a checkout: pip install -e \".[index]\")"
+        }
+      ]
+    },
+    {
+      "interpreter": "py3.14",
+      "version": "3.14.7",
+      "variant": "sdist+index",
+      "packages": {
+        "ctranslate2": "4.9.1",
+        "faster-whisper": "1.2.1",
+        "numpy": "2.5.5",
+        "onnxruntime": "1.32.0",
+        "pillow": "13.0.0",
+        "pydantic": "2.14.4",
+        "tokenizers": "0.23.3"
+      },
+      "venv_mb": 253.0,
+      "install_s": 43.33052091603167,
+      "checks": [
+        {
+          "name": "venv",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "pip install",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein command",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "import rein",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "--version",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "doctor",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein new",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein validate",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "rein manual",
+          "ok": true,
+          "detail": "7812 chars"
+        },
+        {
+          "name": "app_dist in wheel",
+          "ok": true,
+          "detail": "2 asset refs, largest 588103 B"
+        },
+        {
+          "name": "preview start screen",
+          "ok": true,
+          "detail": "GET / -> 200, /api/state -> 200"
+        },
+        {
+          "name": "start-screen state",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "preview serves the bundle",
+          "ok": true,
+          "detail": "/app/assets/index-BUxKIyNH.js -> 200, 588103 B"
+        },
+        {
+          "name": "preview of a new project",
+          "ok": true,
+          "detail": "GET / -> 200, preview.status -> 'idle'"
+        },
+        {
+          "name": "faster_whisper imports",
+          "ok": true,
+          "detail": ""
+        }
+      ]
+    }
+  ],
+  "controls": [
+    {
+      "kind": "no-app-assets",
+      "desc": "`rein/app_dist/assets/` deleted from the wheel (the editor HTML ships, the JS does not)",
+      "expect": [
+        "app_dist in wheel",
+        "preview serves the bundle"
+      ],
+      "observed": [
+        "app_dist in wheel",
+        "preview serves the bundle"
+      ],
+      "caught": true
+    },
+    {
+      "kind": "no-manual",
+      "desc": "`rein/agent_manual.md` deleted from the wheel (package-data drift)",
+      "expect": [
+        "rein manual"
+      ],
+      "observed": [
+        "rein manual"
+      ],
+      "caught": true
+    },
+    {
+      "kind": "version-lie",
+      "desc": "`Version:` in the dist-info METADATA rewritten to 0.0.0 (installed metadata, wrong number)",
+      "expect": [
+        "--version"
+      ],
+      "observed": [
+        "--version"
+      ],
+      "caught": true
+    }
+  ]
+}

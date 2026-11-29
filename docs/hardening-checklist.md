@@ -45,11 +45,24 @@ finding is bad news, that is the deliverable.
       failure is **5–0 dB SNR (+echo/band)**: 4–12% WER but **48–66% of clean-written
       addresses still resolve and now name a different word**; refusals are ~0 (1 total).
       Filed as queue 32 — a re-index gives no warning that addresses moved.
-- [ ] **H4. Install matrix.** The built wheel on every interpreter available
+- [x] **H4. Install matrix.** The built wheel on every interpreter available
       (3.11–3.14) × base install and `[index]` extra: does it import, run
       `rein --version`, `rein doctor`, and one verb that does not need media.
       Table of pass/fail per cell, with the failing step named. "Works on my venv"
       is not an install claim.
+      **Done 2026-11-29:** `scripts/install-matrix.py` + `docs/install-matrix.md`
+      (+ the machine-readable `docs/install-matrix.json`). 16 cells — 4
+      interpreters (3.11.16, 3.12.16, 3.13.15, 3.14.7) × {wheel, sdist} ×
+      {base, `[index]`} — all green: install, import from inside the venv,
+      `--version` = pyproject's, `doctor` truthful per variant, `new`+`validate`,
+      `manual` from package data, `app_dist` in site-packages **and** the served
+      `<script src>` over HTTP, and `preview.status: idle` on a fresh project.
+      Three mutant wheels (no app assets, no manual, METADATA version lied)
+      must and did turn exactly the expected columns red — 3/3 caught. Clean-venv
+      install: 10 s base, ~37 s with the extra, 250–272 MB; the sdist builds and
+      ships the same package data. 548 s wall clock. Two findings filed, not
+      fixed: queue 36 (a busy `--port` is a traceback) and 37 (classifiers stop
+      at 3.13 while 3.14 is measured working).
 - [ ] **H5. Benchmark grid.** Index and render wall-clock at 360p/540p/1080p ×
       5 s/30 s/120 s of synthetic footage, plus the output size. One table, committed
       under `docs/`. Numbers a stranger can compare against their own footage.
@@ -91,3 +104,11 @@ One dated line per run: step, the artefact, the numbers that mattered.
   + band-limit) 48% wrong; only **1 address refused in the whole study**. The failure is a
   resolved anchor that names the wrong word, not a refusal — filed as queue 32. 154 s wall
   clock.
+- 2026-11-29 23:30 — **H4** — `scripts/install-matrix.py` + `docs/install-matrix.md`
+  (+ `docs/install-matrix.json`): 4 interpreters (3.11.16/3.12.16/3.13.15/3.14.7) ×
+  {wheel, sdist} × {base, `[index]`} = **16/16 cells green**, and **3/3 mutant wheels
+  caught** by exactly the column they were built to break (no app assets → `app_dist`
+  + served bundle; no manual → `manual`; METADATA version 0.0.0 → `--version`).
+  Clean install 10 s base / 37 s with the extra / 250–272 MB; the sdist ships the same
+  package data as the wheel. 548 s wall clock. Filed queue 36 (`preview --port` on a
+  busy port is a traceback) and 37 (classifiers stop at 3.13; 3.14 measured working).
