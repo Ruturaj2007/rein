@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# R1-R3 and R5 of docs/release-checklist.md in one command.
+# R1-R3, R5 and R6 of docs/release-checklist.md in one command.
 #
 # Why this exists: the suite fakes media through probe_fn and never builds a
 # wheel, so "425 tests pass" has coexisted with a wheel nobody installed. This
@@ -12,11 +12,11 @@
 #   REIN_VERIFY_KEEP=1  leave the temp dir behind even on success
 #   REIN_VERIFY_DIR=DIR build and install in DIR instead of a fresh temp dir
 #
-# Exit status: 0 only if the wheel builds, twine accepts it, that wheel installs
-# into a clean venv, the installed command reports pyproject's version,
-# `rein doctor` tells the truth from inside the wheel, and the sdist carries
-# every file its README and docs point at. Any failure exits 1 at the failing
-# command; nothing is skipped to make the run green.
+# Exit status: 0 only if the five places that name the version agree, the wheel
+# builds, twine accepts it, that wheel installs into a clean venv, the installed
+# command reports pyproject's version, `rein doctor` tells the truth from inside
+# the wheel, and the sdist carries every file its README and docs point at. Any
+# failure exits 1 at the failing command; nothing is skipped to make the run green.
 
 set -euo pipefail
 
@@ -58,6 +58,13 @@ if [[ ! -x $PY ]]; then
   fail "no interpreter at $PY — create it with: python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'"
 fi
 mkdir -p "$DIST"
+
+# First, because it is the cheapest way to fail and the one that poisons the rest:
+# pyproject's version is what the wheel and `rein --version` report, while
+# Cargo.toml's is what the .app is stamped with. Drift here shipped once.
+printf '\nR6 — every place that names the version agrees\n'
+run "$PY" "$ROOT/scripts/bump-version.py" --check
+pass "the five places agree; the wheel and the .app bundle cannot disagree about what this tree is"
 
 printf '\nR1 — the wheel builds and twine accepts it\n'
 run "$PY" -m build --outdir "$DIST" "$ROOT"
@@ -121,4 +128,4 @@ UNPACKED=$(find "$SDIST_DIR" -maxdepth 1 -mindepth 1 -type d -print -quit)
 run "$PY" "$ROOT/scripts/check-sdist-links.py" "$UNPACKED"
 pass "every named file is present and every local link resolves"
 
-printf '\nverify-install: R1-R3 and R5 green. A wheel built from %s installs and runs on a machine that never saw the source, and the sdist it also builds is complete.\n' "$ROOT"
+printf '\nverify-install: R1-R3, R5 and R6 green. A wheel built from %s installs and runs on a machine that never saw the source, the five places that name the version agree, and the sdist it also builds is complete.\n' "$ROOT"

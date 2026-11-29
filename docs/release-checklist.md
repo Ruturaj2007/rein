@@ -33,10 +33,16 @@ human step becomes five minutes of clicking instead of an evening of yak-shaving
       archive lacked (plus three more from `docs/design.md`). `scripts/check-sdist-links.py`
       now proves completeness and runs as the R5 section of
       `scripts/verify-install.sh`.
-- [ ] **R6. Version consistency is checkable, not remembered.**
+- [x] **R6. Version consistency is checkable, not remembered.**
       `scripts/bump-version.py` gains a `--check` that compares the five places
       that name the version and fails on drift; CI or `verify-install.sh` runs
-      it.
+      it. **Done 2026-11-29:** `--check` reads the five through the same table
+      the bump writes from, so a place cannot be writable but unchecked. Failures
+      fire with the table printed first: a drifted `Cargo.toml` exits 1 naming
+      both version groups, a missing version line exits 1 naming the file, and
+      `scripts/verify-install.sh`'s new first section runs it in 0 s — before the
+      ~40 s build, which is the point: pyproject's version is what the wheel
+      reports, Cargo's is what the .app is stamped with.
 - [ ] **R7. `docs/release.md` is a copy-pasteable human script.** Exact commands
       for the steps only the owner can do (PyPI account + pending trusted
       publisher, `gh variable set PUBLISH_TO_PYPI`, tag, push), no placeholders,
@@ -126,3 +132,15 @@ output that mattered.
   `docs/` now lists all four files. `twine check` never opened the archive, so
   R1 was green throughout. Suite 433 passed, 1 skipped, same under
   `env -u REIN_API_KEY -u TOKENHARBOR_API_KEY`.
+- 2026-11-29 — **R6** — `python3 scripts/bump-version.py --check` → five rows at
+  `0.13.1`, `version: 0.13.1 (all 5 places agree)`, exit 0. `bash
+  scripts/verify-install.sh` → exit 0 (work dir `/tmp/rein-verify-install.2ih5z8`;
+  `rein 0.13.1` from the venv, doctor's sidecar row still says
+  `not shipped in the wheel`, `checked 17 local links across 14 files`), its new
+  first section printing the R6 table. Planted drift (`Cargo.toml` 0.13.0) →
+  `--check` exit 1, `the places disagree: 0.13.0 (app/src-tauri/Cargo.toml),
+  0.13.1 (...4 others)`, and `verify-install` exit 1 **in 0 s**, before the
+  build; a planted missing `"version"` line → exit 1 `no version line in
+  app/src-tauri/tauri.conf.json`. Both repairs restored, tree clean. Write path
+  still idempotent (`bump-version.py 0.13.1` → no diff), usage exit 2. Suite 434
+  passed, 1 skipped, same under `env -u REIN_API_KEY -u TOKENHARBOR_API_KEY`.
