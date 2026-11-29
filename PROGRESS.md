@@ -6,7 +6,8 @@ verified. The roadmap behind it is `PROJECT_STRATEGY.md`; the rules for an agent
 working here are `docs/agent-rules.md`.
 
 **How a run goes:** read this file, take the **first unchecked item that is not
-`[BLOCKED]`**, do only that, prove it, commit, tick it, append a line to the log.
+`[BLOCKED]` or `[HOLD]`**, do only that, prove it, commit, tick it, append a line
+to the log.
 
 - A run that lands one verified item beats a run that plans five.
 - If the item is bigger than a session, land the smallest complete slice and add
@@ -14,6 +15,32 @@ working here are `docs/agent-rules.md`.
 - Nothing gets tagged, published to PyPI, or force-pushed by an agent.
 - `## Blocked on Ruturaj` is not a to-do list for an agent. It is the part only a
   human can do, and it is where the project actually stalls.
+
+## This week — 2026-11-29 → 2026-12-06
+
+**Goal:** no code this week — every shift step either makes `pip install
+rein-video` provable end to end (release track, R6–R11) or makes the long-footage
+proof runnable the day a recording exists (proof track, P2–P6).
+
+The Phase 6 warning sign fired on 2026-11-29. Six consecutive commits after the
+last release-track commit (`bde7c28`, R5, 11-28 14:06) are hardening, docs, CI and
+audit work, while the repository is still `PRIVATE`, `pypi.org/pypi/rein-video`
+still answers **404**, and the newest release asset is still **v0.13.1** from
+2026-11-05. The strategy's own response to that sign is to stop merging features
+and spend the next commits on packaging, docs and proof — so the build queue is
+**[HOLD]** for the week. A hold is not a deletion: those items are still true and
+still queued, they are simply not this week's work.
+
+Five items stay open, because they serve the two allowed tracks rather than adding
+work: **16** (re-land `smoke-e2e.sh` with an artefact that survives) and **17**
+(`verify-install.sh` writing egg-info into the checkout) are proof and release
+artefacts; **27** and **28** are proof *blockers* — `look --file` fails a dark
+frame and a locked-off shot over five seconds, and a real interview take on a
+tripod is exactly that, so the proof track may fix them on its way to P6. **26**
+is the dead 17:30 proof slot, which the proof track owns.
+
+Nothing here is a licence to build. If the queue has no open item left that a
+machine can do, log that and stop; the weekly review refills.
 
 ## The shift (00:10 → 22:30 IST, fifteen runs a day)
 
@@ -92,11 +119,21 @@ or whose claim is false. It does not fix forward at 5am.
 - Audit cursor: the verifier records the last audited commit in
   `~/.hermes/state/rein-verified-sha`, so it audits exactly what the night
   produced rather than guessing.
-- Power: the shift only fires while the Mac is awake. Lid open and on AC power,
-  or nothing runs and `catch_up` collapses the night into one run on wake. The
-  launchd agent `com.ruturaj.rein.nightshift` runs `caffeinate` 00:00–06:15; load
-  it once from a plain Terminal (the gateway refuses `launchctl bootstrap`):
-  `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.ruturaj.rein.nightshift.plist`.
+- Power: the shift only fires while the Mac is awake, and 2026-11-29 is what that
+  costs. `pmset -g log` shows sleep/wake at 01:00, 01:10, 01:20, 02:07, 04:18,
+  06:28 and 08:23, each recorded as `missed ×12 (collapsed into one catch-up
+  run)`; the five jobs that did start each spent ~2 h retrying the provider and
+  failed (`RuntimeError: retrying API call after error`), and `pmset -g batt` at
+  10:34 said `Battery Power ... 7%; discharging`. Only the 00:10 build produced a
+  commit. A `caffeinate` guard does not help on battery — the battery empties and
+  the Mac shuts down. Plug it in and leave the lid open, or nothing runs and
+  `catch_up` collapses the night into one run on wake. `scripts/shift-lock.py
+  acquire` now prints `power: AC at N%` or `power: battery at N%` for exactly this
+  reason: the fact belongs in the run's own log, not in a post-mortem. The
+  launchd agent `com.ruturaj.rein.nightshift` runs `caffeinate` 00:00–06:15; it is
+  **not loaded** (`launchctl print` → "Could not find service"), and loading it
+  needs a plain Terminal because the gateway refuses `launchctl bootstrap` — that
+  is queue 13, and it stays blocked on a human.
 
 ## Blocked on Ruturaj
 
@@ -148,21 +185,21 @@ or whose claim is false. It does not fix forward at 5am.
       and the rejected fixes are in `docs/ci.md`; the `test` job now carries
       `timeout-minutes: 20` so a stall fails red and visible instead of green at
       36 minutes.
-- [ ] **5. Write the three missing op tests.** `remove_media` (including its
+- [HOLD] **5. Write the three missing op tests.** `remove_media` (including its
       inverse — a destructive op with no inverse test), `remove_track`,
       `set_markers`. Acceptance: each op named in a test, `add`/`remove`
       round-trips through the inverse, and the suite count rises.
-- [ ] **6. Guard against a stale `app_dist`.** The served editor is a committed
+- [HOLD] **6. Guard against a stale `app_dist`.** The served editor is a committed
       build (`src/rein/app_dist/`), so a `app/src` change without
       `npm run build` ships a stale UI — it has already happened once.
       `rein doctor` should warn when `app/src` is newer than the bundle, and CI
       should fail on it. Acceptance: a test or CI check that fails on a
       deliberately touched `app/src` file.
-- [ ] **7. Add `rein prune`.** Undoing an import leaves the copied file in
+- [HOLD] **7. Add `rein prune`.** Undoing an import leaves the copied file in
       `assets/` forever. `rein prune P` reports unreferenced assets;
       `--yes` deletes them. Acceptance: tests with a synthetic project
       (referenced file survives, orphan is listed then removed).
-- [ ] **9. `docs/agents.md` — the MCP door.** Document `rein mcp` as the
+- [HOLD] **9. `docs/agents.md` — the MCP door.** Document `rein mcp` as the
       reversible-edit layer for other agents (config snippet plus a working
       example that opens a project, makes one edit, undoes it, renders). If a
       documented Python entry point does not exist, say CLI/MCP only rather than
@@ -173,7 +210,7 @@ Folded into the tracks that own the artefact: old item 8
 (`scripts/long-footage-report.py`) → **P1**; old item 11 (the 60-second demo) →
 **P3**. Two tracks building the same script is how a night ends in a revert.
 
-- [ ] **10. Persist refused edits, not only landed ones.** The validator's
+- [HOLD] **10. Persist refused edits, not only landed ones.** The validator's
       refusals die in the caller: `.rein/ops.jsonl` records what landed and what
       was undone, so a refused proposal leaves no trace anywhere. rein's claim is
       that an edit can be *refused*, attributed and reversed — the refused half
@@ -202,7 +239,7 @@ Folded into the tracks that own the artefact: old item 8
       `rein-verified-sha` (`c3ded27c5a12…`), and the stray `.tmp` is deleted.
       The 04:40 verifier now starts from a real baseline.
 
-- [ ] **13. The nightshift wake guard is written but not loaded.**
+- [BLOCKED] **13. The nightshift wake guard is written but not loaded.**
       `~/Library/LaunchAgents/com.ruturaj.rein.nightshift.plist` exists
       (`caffeinate -i -m -s -t 22500` at 00:00 = 00:00–06:15, matching what the
       shift section claims), but `launchctl print gui/501/com.ruturaj.rein.nightshift`
@@ -213,7 +250,7 @@ Folded into the tracks that own the artefact: old item 8
       plain Terminal, or the shift section says plainly that the guard is
       currently unloaded.
 
-- [ ] **14. `rein doctor` exits 0 even when it cannot index or render.** From a
+- [HOLD] **14. `rein doctor` exits 0 even when it cannot index or render.** From a
       wheel install with `PATH` stripped of ffmpeg/ffprobe it prints
       `missing, and needed to index or render: ffmpeg, ffprobe` and returns 0
       (checked 2026-11-27 20:30; the tests assert `== 0`), so R4's
@@ -227,7 +264,7 @@ Folded into the tracks that own the artefact: old item 8
       whether doctor *should* exit non-zero for `rein agent` and CI, and what that
       does to `tests/test_cli.py`'s `== 0` assertions — is still open.
 
-- [ ] **15. `rein doctor` says render needs whisper.** The closing line
+- [HOLD] **15. `rein doctor` says render needs whisper.** The closing line
       `missing, and needed to index or render: whisper` (`src/rein/cli.py`, the
       whisper row is `kind="core"`) is false for render: `grep -c 'indexer\|faster_whisper'
       src/rein/render.py` prints `0`. Seen by the 04:40 audit in a wheel install with
@@ -250,7 +287,7 @@ Folded into the tracks that own the artefact: old item 8
       run). Harmless to the wheel, false to the header. Acceptance: build from a copy,
       or clean the egg-info, or correct the header.
 
-- [ ] **18. Decide whether `launcher/Cargo.lock` is tracked.** It is generated by
+- [HOLD] **18. Decide whether `launcher/Cargo.lock` is tracked.** It is generated by
       `scripts/build-launcher.sh` (mtime 10:15, beside the ignored
       `launcher/target/` and `payload.tar.zst`) and is neither tracked nor
       gitignored, so every launcher build leaves the checkout dirty and every
@@ -259,7 +296,7 @@ Folded into the tracks that own the artefact: old item 8
       the intent, `git add launcher/Cargo.lock`; if not, ignore it. Evidence:
       `git status --short` → `?? launcher/Cargo.lock`; `git check-ignore` exits 1.
 
-- [ ] **19. `rein demo`'s own render looks broken to `look --file`.** The demo
+- [HOLD] **19. `rein demo`'s own render looks broken to `look --file`.** The demo
       project is deliberately gapped (clip c1 ends at 2.5 s, c2 starts at
       `marker:drop+0.5s` = 3.5 s) and clip_b is a still, so a stranger's first
       look at the render reports `BLACK_SPAN` 2.500–3.500 s and `FROZEN_SPAN`
@@ -270,7 +307,7 @@ Folded into the tracks that own the artefact: old item 8
       --file rein-demo/out.mp4` → `[WARN BLACK_SPAN] 2.500s: 1.00s of black`,
       `[WARN FROZEN_SPAN] 3.533s: 1.47s with no visible change`, `OK (2 warnings)`.
 
-- [ ] **20. `add_graphic` onto a missing graphics lane is not invertible.** The
+- [HOLD] **20. `add_graphic` onto a missing graphics lane is not invertible.** The
       forward op creates the graphics track; its inverse is `remove_clip`, which
       leaves the now-empty lane behind, so undo does not restore `project.json`.
       Evidence: `scripts/fuzz-inverses.py` — a single
@@ -284,7 +321,7 @@ Folded into the tracks that own the artefact: old item 8
       `[remove_clip, remove_track]` when it created the lane); both fuzz classes
       (`mismatch|added:$.tracks[+1]`, `inverse_refused|DUP_TRACK_ID`) disappear.
 
-- [ ] **21. `remove_media`'s inverse appends instead of restoring position.**
+- [HOLD] **21. `remove_media`'s inverse appends instead of restoring position.**
       `build_inverse("remove_media")` returns `add_media`, which appends, so
       removing a non-last entry and undoing reorders the media list. Evidence: on
       media `[m0, m1, a0]`, a single `remove_media {"id": "m1"}` plus its inverse
@@ -295,7 +332,7 @@ Folded into the tracks that own the artefact: old item 8
       the original index (as `add_clip`/`remove_clip` already do via `index`), with
       a test asserting media order survives an add/remove round-trip.
 
-- [ ] **22. "Keep only this part" costs the agent a wasted step on a one-clip
+- [HOLD] **22. "Keep only this part" costs the agent a wasted step on a one-clip
       project.** `remove_clip` on the only base-track clip is refused with
       `BASE_TRACK_EMPTY` ("the first video track is the base layer and needs at
       least one clip"), which is correct, but the hint never says how to get the
@@ -307,7 +344,7 @@ Folded into the tracks that own the artefact: old item 8
       "keep only source span X on this track" op (trim + drop the remainder, one
       log record, exact inverse).
 
-- [ ] **23. `tighten`'s "nothing cut" advice sends the user to the wrong knob.**
+- [HOLD] **23. `tighten`'s "nothing cut" advice sends the user to the wrong knob.**
       After a track is already tightened, re-running says "no indexed pause of at
       least 0.4s falls inside track 'v1' — see `get_silences`, or lower min_gap",
       but the pauses are still in the index (29 of them) — they are simply
@@ -331,7 +368,7 @@ Folded into the tracks that own the artefact: old item 8
       extra, or the launcher's failure says what to do on a machine with no pip,
       and R12/CHANGELOG say plainly that the one file does not transcribe.
 
-- [ ] **25. The suite writes the developer's real start screen.** The
+- [HOLD] **25. The suite writes the developer's real start screen.** The
       module-scoped `server` fixture (`tests/test_preview.py:96`) calls
       `create_server(project_path, "127.0.0.1", 0)` with no `library=`, so every
       `rein preview` test appends its pytest tmp project to the real
@@ -373,7 +410,7 @@ Folded into the tracks that own the artefact: old item 8
       render that freezes where the timeline source was moving still does — the
       timeline knows the difference, so the comparison belongs in `check_render`.
 
-- [ ] **29. `launcher/Cargo.lock` is untracked and unignored.** Evidence:
+- [HOLD] **29. `launcher/Cargo.lock` is untracked and unignored.** Evidence:
       `git status --short` at 2026-11-28 22:30 shows `?? launcher/Cargo.lock`
       while `launcher/target/` and `launcher/payload.tar.zst` are ignored; a build
       therefore leaves every run's tree dirty, and the nightly rules tell an agent
@@ -505,6 +542,25 @@ Audit runs, newest first: cursor — what was checked, verdict plus evidence.
 ## Log
 
 Newest first. One line per run: date — item — what landed — verification.
+
+- 2026-11-29 — **weekly review** — the Phase 6 warning sign has fired, so the
+  build queue is `[HOLD]` for the week and the goal is release + proof only.
+  Measured, not recalled: 34 commits in 3 days (15 / 18 / 1 — the single commit on
+  11-29 is the 00:10 build, `0d33d9f`); the last release-track commit is
+  `bde7c28` (R5, 11-28 14:06) followed by six hardening/docs/CI/audit commits;
+  repository `PRIVATE`; `pypi.org/pypi/rein-video` → **404**; newest release
+  `v0.13.1` (2026-11-05); suite 433 passed, 1 skipped in 50.05s; CI 8/8 green,
+  1m23s–2m40s. Night of 11-29: five jobs started, none produced anything — the
+  Mac was on battery (`pmset -g batt` 7–8%, discharging), the sleep/wake log shows
+  `missed ×12` collapses at 01:00, 01:10, 01:20, 02:07, 04:18, 06:28, 08:23, and
+  every started job failed after ~2 h of provider retries. Mechanism rather than
+  wording: `scripts/shift-lock.py` now prints the power source on `acquire`
+  (observed `power: battery at 7% — a night on battery collapses when the Mac
+  sleeps`), `release` warns when it frees a lock under 15 min old, and
+  a refused `acquire` says "do not run `release`". This run proved the need the
+  hard way — it released another writer's 3-minute-old lock, then restored it from
+  `executions.db` (pid 73266, mtime backdated 4 min) and `status` read `held, 4 min
+  old, stale=False`.
 
 - 2026-11-29 00:10 — item 4 — the 36-minute CI job is explained and bounded.
   It was `ubuntu-latest · py3.13` in run `42118829971` (2026-11-05): 36m19s
