@@ -56,6 +56,11 @@ def read(path: Path, pattern: str) -> str | None:
     return match.group("v") if match else None
 
 
+def _version_key(version: str) -> tuple[int, ...]:
+    """Order versions as numbers, so 0.13.1 sorts above 0.9.0."""
+    return tuple(int(part) for part in re.findall(r"\d+", version))
+
+
 def write_all(version: str) -> int:
     missing = [
         rel
@@ -93,7 +98,11 @@ def check_all() -> int:
         )
         return 1
 
-    versions = sorted({value for _, value in found if value is not None})
+    # Sort numerically: a plain string sort puts 0.9.0 above 0.13.1, so the
+    # "next:" hint below would tell you to downgrade four files.
+    versions = sorted(
+        {value for _, value in found if value is not None}, key=_version_key
+    )
     if len(versions) > 1:
         groups = ", ".join(
             f"{value} ({', '.join(rel for rel, seen in found if seen == value)})"
