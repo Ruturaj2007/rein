@@ -43,10 +43,24 @@ human step becomes five minutes of clicking instead of an evening of yak-shaving
       `scripts/verify-install.sh`'s new first section runs it in 0 s — before the
       ~40 s build, which is the point: pyproject's version is what the wheel
       reports, Cargo's is what the .app is stamped with.
-- [ ] **R7. `docs/release.md` is a copy-pasteable human script.** Exact commands
+- [x] **R7. `docs/release.md` is a copy-pasteable human script.** Exact commands
       for the steps only the owner can do (PyPI account + pending trusted
       publisher, `gh variable set PUBLISH_TO_PYPI`, tag, push), no placeholders,
       no "configure as appropriate". Someone should be able to follow it at 1am.
+      **Done 2026-11-29:** `docs/release.md` is six parts — what the night shift
+      already proved, the one-time PyPI pending publisher (the five fields, with
+      the values that matter and why a `404` on the JSON endpoint is *correct*
+      before the first publish, not a failure), the one-time GitHub environment +
+      `PUBLISH_TO_PYPI`, the per-release script, the verify-the-artefact step, and
+      the failure/rollback cases (moving a tag, the OIDC name mismatch, PyPI yank
+      as the only undo). Every command was checked against the tree before it was
+      written down: the workflow's `environment: pypi`, its `vars.PUBLISH_TO_PYPI`
+      gate and its tag-equals-pyproject check, `gh variable set`/`gh api
+      --method PUT` syntax, and the version read from `pyproject.toml` rather than
+      retyped. Three traps found and removed by that check: this Mac has no commit
+      signing key (so `git commit -S` would fail — the script uses a plain
+      commit), `$EDITOR` is unset (so the script names `nano`), and `gh run watch`
+      needs an explicit run id (the script derives it).
 - [ ] **R8. Each release-workflow step that can run outside Actions has been run
       outside Actions**, with the result recorded in `docs/release.md`. The
       pipeline has never executed the publish job; the first time should not be
@@ -144,3 +158,20 @@ output that mattered.
   app/src-tauri/tauri.conf.json`. Both repairs restored, tree clean. Write path
   still idempotent (`bump-version.py 0.13.1` → no diff), usage exit 2. Suite 434
   passed, 1 skipped, same under `env -u REIN_API_KEY -u TOKENHARBOR_API_KEY`.
+- 2026-11-29 — **R7** — `docs/release.md` written (new file, 6 parts, ~8.8 kB). Its
+  claims were checked, not asserted: the publish job's `environment: pypi` and
+  `vars.PUBLISH_TO_PYPI == 'true'` gate come from `.github/workflows/release.yml`,
+  `gh variable set PUBLISH_TO_PYPI --body true` and
+  `gh api --method PUT repos/Ruturaj2007/rein/environments/pypi` were validated
+  against `gh`'s own usage, and `curl -s -o /dev/null -w '%{http_code}'
+  https://pypi.org/pypi/rein-video/json` → `404` (the doc says so and says why it
+  is correct before the first publish). Three environment traps the check caught:
+  `git config --get commit.gpgsign` → exit 1, so `git commit -S` in a draft would
+  have failed on this Mac; `EDITOR` unset (→ the script names `nano`); `gh run
+  watch` requires a run id (→ the script derives it with `gh run list --json
+  databaseId`). `bash scripts/verify-install.sh` → exit 0 with the new file in the
+  sdist: `checked 18 local links across 15 files` (was 17/14), `PASS — every named
+  file is present and every local link resolves`; the wheel still installs into a
+  venv that never saw the checkout and `rein --version` → `rein 0.13.1`. Suite 436
+  passed, 1 skipped, same under `env -u REIN_API_KEY -u TOKENHARBOR_API_KEY`. No
+  tag, no push of a tag, no PyPI, no visibility change.
