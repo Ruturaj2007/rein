@@ -32,12 +32,19 @@ finding is bad news, that is the deliverable.
       frame on 24/30/60 fps. Two false-positive classes measured and filed, not
       fixed: a dark film is `MOSTLY_BLACK` (an error, exit 1) and a 6 s locked-off
       shot is a `FROZEN_SPAN` error — queue 27 and 28.
-- [ ] **H3. Index degradation study.** Synthesise speech with `say`, then degrade
+- [x] **H3. Index degradation study.** Synthesise speech with `say`, then degrade
       it: white noise at several SNR levels, clipping, 8 kHz band-limit, phone-codec
       muffle, echo. For each, measure transcript word error rate and whether
       `word:` anchors still resolve to the right frame. Report where anchors break.
       This is the riskiest unknown in the product (messy real speech), and it can be
       measured today with synthetic audio.
+      **Done 2026-11-29:** `scripts/index-degradation.py` + `docs/index-degradation.md`.
+      19 variants (6 noise levels, 3 clips, 2 band-limits, mu-law, 2 echoes, 2 levels,
+      3 combos) indexed through the real `index_project`; clean floor 2.2% WER. Clipping,
+      band-limit, mu-law, echo and quiet alone stay ≤3.7% WER and ≥97% anchor hit. The
+      failure is **5–0 dB SNR (+echo/band)**: 4–12% WER but **48–66% of clean-written
+      addresses still resolve and now name a different word**; refusals are ~0 (1 total).
+      Filed as queue 32 — a re-index gives no warning that addresses moved.
 - [ ] **H4. Install matrix.** The built wheel on every interpreter available
       (3.11–3.14) × base install and `[index]` extra: does it import, run
       `rein --version`, `rein doctor`, and one verb that does not need media.
@@ -75,3 +82,12 @@ One dated line per run: step, the artefact, the numbers that mattered.
   24/30/60 fps. Two false positives on ordinary footage filed as queue 27 (a dark
   film is `MOSTLY_BLACK`, an error, exit 1) and 28 (a 6 s locked-off shot is a
   `FROZEN_SPAN` error). 44 s wall clock.
+- 2026-11-29 15:00 — **H3** — `scripts/index-degradation.py` + `docs/index-degradation.md`:
+  `say`-synthesised 40 s take, 19 degradations (6 white-noise SNRs, 3 clips, 2 band-limits,
+  mu-law, 2 echoes, 2 levels, 3 combos), each indexed through the real `index_project` and
+  read back from `index.sqlite`. Clean floor **2.2% WER**. Clipping / band-limit / mu-law /
+  echo / quiet alone: **≤3.7% WER, ≥97% of clean addresses still hit**. Worst: `call5`
+  (5 dB SNR + 120 ms echo) **11.8% WER but 66% of addresses wrong** (88/133), `bad0` (0 dB
+  + band-limit) 48% wrong; only **1 address refused in the whole study**. The failure is a
+  resolved anchor that names the wrong word, not a refusal — filed as queue 32. 154 s wall
+  clock.
