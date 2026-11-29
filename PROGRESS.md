@@ -272,7 +272,7 @@ Folded into the tracks that own the artefact: old item 8
       Acceptance: doctor names only the verbs that need the missing piece, and a
       test pins that wording.
 
-- [ ] **16. Re-land P2 with an artefact that survives.** `scripts/smoke-e2e.sh`
+- [x] **16. Re-land P2 with an artefact that survives.** `scripts/smoke-e2e.sh`
       (`8f030c1`) was reverted in `19e9ad3` by the 04:40 audit: on a passing run its
       EXIT trap deletes the work dir, so the `artefact:` path it prints does not
       exist afterwards, and the ticked P2 pointed at nothing. Acceptance: on success
@@ -280,6 +280,14 @@ Folded into the tracks that own the artefact: old item 8
       exists), the P2 tick cites that file, and `rein look --file` runs on it. The
       rest of `8f030c1` passed the audit: the pass path, the three corruptions
       (DURATION_DRIFT, MISSING_AUDIO, FROZEN_SPAN) and the muted re-mux exit 1.
+      **Closed 2026-11-29:** the work dir is now a fixed path
+      (`~/.cache/rein-smoke-e2e`, wiped and rebuilt *before* the run, kept after
+      it, `REIN_SMOKE_CLEAN=1` to opt out), so the render at
+      `~/.cache/rein-smoke-e2e/film/out.mp4` (468,580 B, 640x360, 5.200s, 156
+      frames, h264/aac) exists after the script exits and `rein look --file` on it
+      exits 0. Gate re-proved: a copy rendering 320x180 while asserting 640x360
+      exits 1 ("picture is 320x180, expected 640x360"); the three corruptions and
+      the refused `NO_CLIP` edit still fire. P2 ticked with that file as evidence.
 
 - [ ] **17. `verify-install.sh` writes into the checkout.** Its header says
       everything happens outside the checkout, but `python -m build` re-wrote
@@ -542,6 +550,19 @@ Audit runs, newest first: cursor — what was checked, verdict plus evidence.
 ## Log
 
 Newest first. One line per run: date — item — what landed — verification.
+
+- 2026-11-29 11:38 — **proof / P2** — re-landed `scripts/smoke-e2e.sh` (queue 16)
+  so its artefact survives the run, the defect that reverted `8f030c1`. It now
+  builds in a fixed work dir (`~/.cache/rein-smoke-e2e`, wiped before the run,
+  kept after it; `REIN_SMOKE_CLEAN=1` opts out) and prints `artefact:` only after
+  asserting the file is non-empty. Measured on a clean 2×3s 640x360/30 synthetic
+  film: 6 edits landed / 5 live / 1 reversed, 1 refused `NO_CLIP`; render 0.40s
+  for 5.200s; `look --file` clean at 640x360, 156 frames, h264/aac, −22.1 LUFS;
+  the three corruptions (`-t 3`, `-an`, one held frame) each caught, exit 1; and a
+  mutated copy that renders 320x180 while asserting 640x360 exits 1. Artefact
+  after exit: `~/.cache/rein-smoke-e2e/film/out.mp4` (468,580 B), `rein look
+  --file` exit 0. Suite 434 passed, 1 skipped, same under
+  `env -u REIN_API_KEY -u TOKENHARBOR_API_KEY`. Ticked P2 + queue 16.
 
 - 2026-11-29 — **weekly review** — the Phase 6 warning sign has fired, so the
   build queue is `[HOLD]` for the week and the goal is release + proof only.
