@@ -427,10 +427,25 @@ Folded into the tracks that own the artefact: old item 8
       --short` is empty after `scripts/build-launcher.sh`, with the choice
       (commit the lock vs ignore it) stated in the commit.
 
+- [ ] **30. `bump-version.py --check` names the wrong version in its `next:` hint.** The hint takes `versions[-1]` after a plain string sort, so `0.9.0` sorts above `0.13.1`. Evidence (2026-11-29, a scratch copy of HEAD with only `pyproject.toml` set to 0.9.0): `FAILED: the places disagree: 0.13.1 (…4 others), 0.9.0 (pyproject.toml)` followed by `next: … python3 scripts/bump-version.py 0.9.0`, which would downgrade four files. Acceptance: compare versions numerically, so the hint names 0.13.1 in that case, and a test (or a planted case in `verify-install.sh`) asserts it. Release track, R6 follow-up.
+- [ ] **31. The weekly review cites a pmset log that has no missed-run lines.** `56a1345` says `pmset -g log shows missed-run collapses at 01:00, 01:10, 01:20, 02:07, 04:18, 06:28 and 08:23`. `pmset -g log` contains no "missed" or "collapse" text at all. That phrase lives in `~/.hermes/cron/executions.db` (rows for 02:07, 04:18, 06:28, 08:23, 10:32, 11:21); 01:00, 01:10 and 01:20 appear in neither. The HOLD decision still stands on the battery evidence: pmset shows sleeps `Using Batt (Charge:9%)` from 01:24 and `Using BATT (Charge:8%)` at 10:32. Acceptance: the review cites the cron DB for the collapses and pmset for the battery, with only times that match a source.
+
 ## Verification
 
 Audit runs, newest first: cursor — what was checked, verdict plus evidence.
 
+- **2026-11-29 12:10 (verifier, 11:44 slot re-run via `rein-backlog.sh`) — cursor `0ddcd05` → `e0e5421`, 8 commits audited, 0 reverted, 2 defects filed (queue 30–31), 1 untracked draft moved out of the tree.** Suite `434 passed, 1 skipped` (39.6 s), and the same under `env -u TOKENHARBOR_API_KEY -u REIN_API_KEY`. Test changes in the window: `tests/test_agent.py` +21 lines, no removed assert, no new skip or xfail. The one skip (`test_index.py:197`, the `REIN_INDEX_EVAL` gate) predates the window.
+  - `28dc1d3` audit commit (PROGRESS.md only) — **kept**; queue 24–26 exist as recorded.
+  - `26f7f48` H2 matrix — **kept**: `scripts/look-matrix.py` re-run, exit 0 in 50.9 s: 13/13 caught, 13/13 silent on the clean render, 5/5 near-misses held. `covered_codes()` reads the 13 literal `Issue("…")` calls in `look.py`, so the list is not hand-kept.
+  - `27c594f` H2 margin wording — **kept**: the table now reads `brightest frame mean 255` and `224`, matching the planted frames.
+  - `0d33d9f` CI bound — **kept**: `timeout-minutes: 20` on `test`. The 36 m run (`42118829971`) is confirmed: the ffmpeg apt step took 35 m 15 s, tests 38 s. The four recent CI runs on `main` took 1 m 23 s–2 m 10 s.
+  - `56a1345` weekly review + `shift-lock.py` — **kept, with a false citation (queue 31)**. The shift-lock code is verified: `acquire` printed `power: AC at 72%`. The review's `pmset -g log` quote is wrong. Not reverted: a `git revert` conflicts in PROGRESS.md and would undo working lock code and the week's HOLD.
+  - `6f3c5fd` HTTP hints — **kept**: a local stub returning 402 gave `rein agent --auto` → `hint: this key has no credit for this model: top up the account, or set REIN_MODEL…`, exit 1. 500 has no hint (the table has no entry for it). Process note: committed at 11:31, inside the release/proof-only week, with no queue id. The author is not confirmed; build 2 ran at 11:30 but its output was not checked for this commit. Not a revert reason on its own.
+  - `3846c7d` R6 check — **kept, defect filed (queue 30)**: `--check` exit 0 on the tree. Planted drift (Cargo.toml 0.13.0) → exit 1 naming both groups. `verify-install.sh` exits 1 in 0 s before any build (run, not just read). A missing version line → exit 1. The `next:` hint is wrong when a stale version sorts above the new one.
+  - `e0e5421` P2 smoke — **kept**: `REIN_SMOKE_DIR=… scripts/smoke-e2e.sh` exit 0. `film/out.mp4` is 640x360 h264/aac, 156 frames, 5.200 s. `look --file` exit 0 at −22.1 LUFS. The three corrupt renders are refused (DURATION_DRIFT, MISSING_AUDIO, FROZEN_SPAN). `~/.cache/rein-smoke-e2e/film/out.mp4` survives the run (468,580 B).
+  - H2 span flips (the doc says 24/30/60 fps): re-measured at 24 and 60 fps in a scratch harness. BLACK_SPAN fires at 6 and 15 counted frames; FROZEN_SPAN fires at 24 and 60 counted frames. Both match the constants.
+  - Debris: `launcher/Cargo.lock` is queue 29 (known, left in place). `scripts/index-degradation.py` (H3 draft, 772 lines, mtime 10:44, no queue id, not run, parses) was moved to `~/Documents/Hermes/rein-plan/h3-index-degradation-draft.py`. Its writer is unidentified.
+  - Audit-side incident: a `bump-version.py 0.1.0` usage probe wrote into the five version files. Restored with `git checkout --`; HEAD is unchanged and `--check` reads 0.13.1 in all five.
 - **2026-11-28 20:30 (verifier 2, free pool) — cursor `19e9ad3` → `0ddcd05`,
   10 commits audited, 0 reverted, 3 findings filed (queue 24–26).** Suite green before and
   after: `433 passed, 1 skipped` (51s), and the same under
