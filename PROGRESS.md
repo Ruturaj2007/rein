@@ -199,11 +199,16 @@ or whose claim is false. It does not fix forward at 5am.
       `assets/` forever. `rein prune P` reports unreferenced assets;
       `--yes` deletes them. Acceptance: tests with a synthetic project
       (referenced file survives, orphan is listed then removed).
-- [HOLD] **9. `docs/agents.md` — the MCP door.** Document `rein mcp` as the
+- [x] **9. `docs/agents.md` — the MCP door.** Document `rein mcp` as the
       reversible-edit layer for other agents (config snippet plus a working
       example that opens a project, makes one edit, undoes it, renders). If a
       documented Python entry point does not exist, say CLI/MCP only rather than
       inventing an API. Acceptance: every command in the doc was run once.
+      **Closed 2026-11-30 by D4:** the page is `docs/mcp.md` (linked from
+      `docs/design.md`), with a client config, a 20-line stdio script, and the
+      three claims proved by runs — a refusal leaves `project.json`
+      byte-identical, undo appends its own record, a word anchor is refused
+      before `rein index`.
 
 Folded into the tracks that own the artefact: old item 8
 (`scripts/verify-install.sh`) → **R4**; old item 10
@@ -233,6 +238,19 @@ Folded into the tracks that own the artefact: old item 8
       one project and asserts distinct, non-empty snapshots. (Also renumbered
       this item 33→38: it collided with the D3 item, and D3's 33–35 is a
       contiguous range `docs/stranger-docs.md` cites.)
+
+- **39. A `clip:` anchor in a source bound is a traceback, not a refusal.**
+      `resolve()` only catches its own `_Unresolved` for `timeline_start`
+      (`resolver.py:272`), so a `clip:<id>` used as `source_in`/`source_out`
+      escapes `validate()` — `rein validate` prints a Python traceback ending
+      `rein.resolver._Unresolved: take`, and over MCP the same call returns
+      JSON-RPC `-32603` instead of a refusal with a code. Evidence (2026-11-30,
+      D4): a project copy with `source_out: "clip:take.end"` and one with
+      `"clip:nope.end"` both crash identically. Acceptance: `resolve()` raises
+      `ResolveError("UNRESOLVABLE_ANCHORS")` for an unresolvable source anchor
+      too, a test covers both the self-reference and the unknown id, and
+      `rein validate` reports the code instead of a traceback. (D4 did not hit
+      it in the page: its example uses `media.end`.)
 
 - [HOLD] **10. Persist refused edits, not only landed ones.** The validator's
       refusals die in the caller: `.rein/ops.jsonl` records what landed and what

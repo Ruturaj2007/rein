@@ -528,7 +528,7 @@ you into the editor before you can read the import report.
 }
 ```
 
-`--read-only` hides the edit tools. MCP edits are authored `agent` and go through validation and the op log exactly like the built-in loop.
+`--read-only` hides the edit tools. MCP edits are authored `agent` and go through validation and the op log exactly like the built-in loop. A configured client and a runnable example: [`mcp.md`](mcp.md).
 
 ## Generated files
 

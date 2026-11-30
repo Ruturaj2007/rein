@@ -93,7 +93,7 @@ script that ignores the result prints success while nothing lands. Check `ok`.
 | `UNKNOWN_OP` | The op name is not one rein knows. | `rein manual` lists them. |
 | `NOTHING_TO_UNDO` | Nothing in `.rein/ops.jsonl`. Creation is not an edit, so a fresh project has no undo. | — |
 | `DECLINED`, `NO_APPROVAL` | The pending edit was declined, or nothing is waiting. | — |
-| `READ_ONLY` | The MCP surface was opened read-only; an edit tool was called. | Serve it read-write. |
+| `READ_ONLY` | A read-only tool surface was asked to edit. `rein mcp --read-only` never reaches this code: it omits the edit tools, so a client sees JSON-RPC `-32602 unknown tool`. | Serve the surface read-write. |
 
 Two placement facts that read like bugs: `place` only sets `x`/`y`/`scale`/
 `opacity` on a clip **already on an overlay track**, and no CLI verb creates a

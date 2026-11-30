@@ -49,10 +49,23 @@ the *prose around them* and links to those, never re-states them.
       a real 401 and a missing key. Three defects the runs exposed are in the
       queue (33–35) — notably `rein index` does not repair a corrupt index, so
       the page says to delete it.
-- [ ] **D4. The MCP page for a developer.** What `rein mcp` gives an agent that raw
+- [x] **D4. The MCP page for a developer.** What `rein mcp` gives an agent that raw
       ffmpeg does not: validated ops, exact inverses, anchors. One working config
       snippet, one 20-line example that opens, edits, undoes and renders. Every
       command in it run once.
+      **Closed 2026-11-30:** `docs/mcp.md` (linked from `docs/design.md`), 132
+      lines — a client config, the 30-tool surface, three claims each with the
+      refusal or log record a run printed (a 30 s fade on a 6 s clip leaves
+      `project.json` byte-identical; undo appends a record with `"undoes": 1`; a
+      `word:` anchor is refused with `ANCHOR_NO_INDEX` before `rein index`), then
+      a 20-line Python script that opens (6.0 s, `v1`/`take`), trims to `1s`..
+      `media.end`, undoes, and renders — `look --file` then says `OK` on the
+      180-frame h264/aac output. No render tool exists over MCP, so the example
+      shells out to `rein render`; the page says so rather than implying one.
+      One claim in `troubleshooting.md` was false and is corrected in this
+      commit: `--read-only` omits the edit tools, so a client sees `-32602
+      unknown tool`, not the `READ_ONLY` code. A traceback found while writing
+      the anchor paragraph is filed as queue 39.
 - [ ] **D5. "What rein is not."** Four short paragraphs: not a NLE, not
       text-to-video, not a Descript replacement, not a hosted service. Names the
       honest limits (no motion in the EDL, no loudness normalisation, no Windows
@@ -126,3 +139,23 @@ with `ffmpeg` off `PATH`, `rein agent` without a key, with a bogus key (a real
 (short, muted, hot, flash, frozen, black gap, mostly black, silent, 25 fps,
 480×270) with their exit codes. Three findings filed as queue 33–35; the page
 claims nothing the runs did not print. README still 60 lines.
+
+2026-11-30 D4 — `docs/mcp.md`, a client config plus one script that opens, edits,
+undoes and renders. Every line in the page came from a run on a 6 s 960×540
+testsrc2/sine clip: `rein new film --media take.mp4 --size 960x540`; an MCP
+stdio session (`initialize` → protocol `2024-11-05`, `tools/list` → 30 tools;
+`--read-only` → the 10 read tools, `set_fade` → `-32602 unknown tool`);
+`get_timeline` → `6.0 s, v1 take`; `trim_clip` `1s`..`media.end` then `undo`,
+where `.rein/ops.jsonl` shows seq 1's inverse and seq 2 with `"undoes": 1`;
+`set_fade fade_in=30` → `FADE_TOO_LONG` with `sha256 project.json` unchanged
+(`f4fcca034ae6` before and after); `get_digest` → `INDEX_MISSING`;
+`trim_clip source_in="word:take:0.start"` → `ANCHOR_NO_INDEX`; the 20-line
+`example.py` → `6.0 s, v1 take`, `False`, `False`, `rendered …/film/cut.mp4`;
+`rein look --file` → `OK`, 180 frames, −21.8 LUFS. No render tool exists over
+MCP, so the example calls `rein render` and the page says why. Two corrections:
+`troubleshooting.md`'s `READ_ONLY` row was false for `rein mcp --read-only`
+(it is a tool-list filter, not a per-call refusal) and is fixed here; a
+`clip:` anchor in a source bound escapes `resolve()` as a traceback
+(`rein validate` on both `clip:take.end` and `clip:nope.end`) and is filed as
+queue 39. Suite green: 438 passed, 1 skipped, also under
+`env -u REIN_API_KEY -u TOKENHARBOR_API_KEY`. README still 60 lines.
