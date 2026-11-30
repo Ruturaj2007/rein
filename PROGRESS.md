@@ -292,6 +292,22 @@ Folded into the tracks that own the artefact: old item 8
       second run exits 0 with the same word count, and the benchmark's probe
       reports "works". Repair track; measured, not fixed, by H5.
 
+- [ ] **42. The long-footage report blames a missing extra when the wrong
+      interpreter ran it.** `scripts/long-footage-report.py` shells out to the
+      rein CLI through `sys.executable`, so the interpreter you *invoke* the
+      script with decides whether the venv's `faster-whisper` is visible.
+      Evidence (2026-11-30, P4): `python3 scripts/long-footage-report.py
+      ~/.cache/rein-demo/film` (system 3.14) printed `index FAILED in 0.141s:
+      IndexBuildError: transcription needs the optional `index` extra ...`, while
+      `.venv/bin/python` on the same project printed `index 21.142s for 60.000s
+      of footage (2.84x realtime)` — the venv has `faster-whisper 1.2.1`. The
+      message is accurate about that interpreter and useless as a diagnosis:
+      the fix a reader will try (`pip install` the extra) installs it into the
+      venv that already has it. Acceptance: the script refuses up front, naming
+      `.venv/bin/python`, when its own interpreter cannot import
+      `faster_whisper` while `<repo>/.venv/bin/python` can; or it re-executes
+      itself through the repo venv. Repair track.
+
 - [HOLD] **10. Persist refused edits, not only landed ones.** The validator's
       refusals die in the caller: `.rein/ops.jsonl` records what landed and what
       was undone, so a refused proposal leaves no trace anywhere. rein's claim is

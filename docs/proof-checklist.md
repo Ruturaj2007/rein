@@ -53,9 +53,25 @@ you can point at, not a message), tick it, and log it.
       i.e. black), so the capture parks the playhead at 20s and presses play;
       the script restores `~/.rein/recent.json` on exit because `rein preview`
       would otherwise leave the demo in the user's start screen.
-- [ ] **P4. `docs/demo.md`.** What the 60 seconds shows, the exact commands that
+- [x] **P4. `docs/demo.md`.** What the 60 seconds shows, the exact commands that
       produced it, and the numbers from P1 attached. A video without the numbers
       is marketing; the numbers are the claim.
+      **2026-11-30:** the page carries an eleven-beat table (each beat with the
+      assertion that must hold before the recording moves on), the exact
+      `scripts/demo-capture.sh` invocations and env knobs, the conditions under
+      which it exits non-zero, and two number tables — a fresh
+      `long-footage-report.py` run on the demo's own project (**index 21.142s
+      for 60.000s, 2.84x realtime**; **5 accepted, 1 reversed, 4 live**; **render
+      8.710s for 58.000s, 6.66x**; `look --file` OK with 4 `BLACK_SPAN`
+      warnings) and P1's 15s film (7 proposed → 5 accepted, 2 refused, 1
+      reversed, 4 live; index 1.2–2.0x; render 8–10x). Artefacts re-probed
+      rather than quoted: capture 1600x900 / 2014 frames / 67.133s / −32.1 LUFS,
+      cut 960x540 / 1740 frames / 58.000s / −21.8 LUFS / −15.4 dBTP, contact
+      sheet 1950x988 with 12 tiles that hash distinct. The four warnings are
+      explained with frames pulled at 50/53/57s (mean luma 13.9/12.6/11.8, max
+      255): the `life` pattern is dark, not missing. Page + a 1400px sheet copy
+      (`docs/demo-contact-sheet.jpg`, 155,559 B) committed; the 17.9 MB capture
+      stays in `~/.cache/rein-demo/`. Findings filed as queue 42.
 - [ ] **P5. The first-five-minutes path.** From `pip install` (or a local wheel)
       to a rendered cut, written as commands that were actually run in order,
       with every friction point named where it occurs. This is the document that
@@ -66,6 +82,29 @@ you can point at, not a message), tick it, and log it.
       a baseline cannot be called fast or slow.
 
 ## Log
+
+2026-11-30 P4 — `docs/demo.md`: the page that makes the capture a claim instead
+of a clip. Contents: an eleven-beat table where each beat names the assertion
+that must hold before the recording moves on (fades read back off `/api/state`,
+duration 60.0→58.0, dissolve at 0.4, undo back to 0.0, `NO_CLIP` refusal with
+`project.json` sha256 unchanged, `expect-log 6`, render, playback, end card); the
+exact `scripts/demo-capture.sh` invocations with its three env knobs and the
+conditions on exit 0; and two number tables. Re-measured 2026-11-30 rather than
+quoted — capture **1600x900, 2014 frames, 67.133s, −32.1 LUFS**, cut **960x540,
+1740 frames, 58.000s, −21.8 LUFS / −15.4 dBTP**, contact sheet **1950x988** with
+**12 tiles that hash distinct**; `long-footage-report.py` on the demo's own
+project: **index 21.142s for 60.000s (2.84x realtime)**, 2 words / 3 shots / 101
+beats, **5 accepted / 1 reversed / 4 live** over 6 log records, **render 8.710s
+for 58.000s (6.66x)**, `look --file` **OK, 0 errors, 4 warnings**. P1's 15s film
+is attached for scale (7 → 5 accepted / 2 refused / 1 reversed / 4 live, index
+1.2–2.0x, render 8–10x). The four `BLACK_SPAN` warnings are explained with
+frames pulled at 50/53/57s (mean luma 13.9 / 12.6 / 11.8, max 255): the `life`
+source is dark, not missing. Explicitly listed as *not* shown: the agent loop, a
+long real recording, and speed under a different resolution. Committed: the page
+plus `docs/demo-contact-sheet.jpg` (1400px, 155,559 B); the 17.9 MB capture stays
+in `~/.cache/rein-demo/`. Finding: `long-footage-report.py` run with system
+`python3` reports the index extra as missing while `.venv/bin/python` indexes the
+same project in 21.142s — filed as queue 42. Suite 438 passed, 1 skipped.
 
 2026-11-29 P3 — `scripts/demo-capture.sh`: a 67.1s screen capture of the served
 editor, scripted so a re-shoot after a regression fails instead of shipping the
