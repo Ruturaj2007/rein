@@ -81,10 +81,24 @@ finding is bad news, that is the deliverable.
       worth knowing: `rein index --force` cannot be used to repeat an index run
       (queue 41), and a 440 Hz tone costs the AAC encoder 5.3 s per 120 s against
       1.0 s for speech, so the flat bracket keeps the spoken audio.
-- [ ] **H6. Error-hint sweep.** Enumerate every refusal the codebase can produce
+- [x] **H6. Error-hint sweep.** Enumerate every refusal the codebase can produce
       (validator codes, `OpError`, `CreateError`, `GraphicError`, agent errors) and
       assert each has a hint that names an action, not a restatement. Gaps become
       queue items. A product that refuses well is the product.
+      **Done 2026-11-30:** `scripts/error-hint-audit.py` + `docs/error-hint-audit.md`
+      (+ `docs/error-hint-audit.json`). AST inventory of **242** literal-code
+      refusal sites (+14 re-raised from exceptions, 36 with no stable code), then
+      1,016 dynamic calls through the real functions: 36/36 validator codes
+      planted and fired, 960 op calls (20 ops × 24 arg shapes × 2 entry points →
+      **904** refusals, 7 codes), 6 create, 13 agent (local HTTP server, no
+      provider, no tokens), 1 graphic. **68 ACTION / 14 WEAK / 158 MISSING**
+      statically; **141 of the 158 omissions are in classes that accept a
+      `hint`**, the other 17 in classes with no hint field (`CompositionError`,
+      `CommentError`). The op layer is the worst surface: 834 `BAD_ARGS`
+      refusals carry a hint **once**. One crash instead of a refusal
+      (`KeyError: 'id'`). Four findings filed, not fixed: queue 43 (the 141
+      omissions + ten hintless validator codes), 44 (the crash), 45 (6 of 13
+      agent refusals hintless), 46 (`MEDIA_MISSING`/`NO_FILES` on `rein new`).
 - [ ] **H7. Crash and corruption behaviour.** `kill -9` mid-`apply`: is
       `project.json` intact? A truncated final line in `ops.jsonl`: does the log
       still read? A read-only `assets/`: does the refusal say which path? Each as a
@@ -138,3 +152,12 @@ One dated line per run: step, the artefact, the numbers that mattered.
   Finding, filed as **queue 41**: `rein index --force` — and any re-index of changed
   media — dies on `sqlite3.IntegrityError: UNIQUE constraint failed: media.id`, so no
   index can ever be refreshed; the grid repeats an index by clearing `.rein/` instead.
+- 2026-11-30 22:30 — **H6** — `scripts/error-hint-audit.py` + `docs/error-hint-audit.md`
+  (+ `docs/error-hint-audit.json`): 242 static refusal sites from the AST, 1,016 dynamic
+  calls (36/36 validator codes fired, 904 op refusals over 20 ops × 24 arg
+  shapes × 2 entry points, 6 create, 13 agent through a local server, 1 graphic).
+  **68 ACTION / 14 WEAK / 158 MISSING**; 141 of the missing are in classes that accept
+  a hint, 17 in classes that cannot (`CompositionError` 10, `CommentError` 7). The op
+  layer is `BAD_ARGS` 834 times with a hint once; one `KeyError: 'id'` crash on
+  `build_inverse(doc, "add_clip", {"clip": {}})`. Queue 43–46 filed. 1.0 s wall clock
+  (no media decode); suite untouched.

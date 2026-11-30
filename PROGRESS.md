@@ -308,6 +308,43 @@ Folded into the tracks that own the artefact: old item 8
       `faster_whisper` while `<repo>/.venv/bin/python` can; or it re-executes
       itself through the repo venv. Repair track.
 
+- [ ] **43. The refusal layer states the fault but not the fix at 141 sites.**
+      Evidence (2026-11-30, H6, `scripts/error-hint-audit.py`): of 242 static
+      refusal sites, 158 carry no hint; 141 of those are calls to classes that
+      *accept* a hint (OpError 81 — 72 of them `BAD_ARGS` — ToolError 30,
+      validator `err`/`warn` 13, ResolveError 5, CreateError 3, AgentError 2),
+      and only 68 of the 240 screenable hints name an action. Ten validator
+      codes that a user hits on ordinary footage have no hint at all:
+      `PROJECT_FPS`, `PROJECT_SAMPLE_RATE`, `MEDIA_KIND`, `MEDIA_UNREADABLE`,
+      `EMPTY_TRACK`, `TRACK_KIND_MISMATCH`, `MEDIA_NO_AUDIO`,
+      `UNSUPPORTED_LAYOUT`, `MARKER_AFTER_END`, `TIMELINE_NEGATIVE`. Acceptance:
+      every site in a hint-capable class passes one and a rerun of the audit
+      reports 0 omitted; the ACTION count rises with it.
+
+- [ ] **44. `build_inverse` crashes on an empty clip object instead of refusing.**
+      Evidence (2026-11-30, H6 op grid): `build_inverse(doc, "add_clip",
+      {"track": "v1", "clip": {}})` raises `KeyError: 'id'` while `apply_op`
+      with the same args refuses `BAD_ARGS`; 904 other malformed calls all
+      refused cleanly. A caller that plans before applying (the preview's
+      edit route, the agent's tool box) gets a traceback. Acceptance:
+      `BAD_ARGS` plus a hint naming `{"track", "clip"}`, with a test.
+
+- [ ] **45. Half the model-API statuses reach the user with no hint.** Evidence
+      (2026-11-30, H6 agent matrix against a local HTTP server):
+      `_HTTP_HINTS` covers 401/402/403/404/429, so HTTP 400, 418, 500, 503 and
+      both `API_BAD_RESPONSE` cases (`body is not JSON`, `no choices`) raise
+      with `hint=None` — 6 of 13 agent refusals. A 5xx is the provider, not the
+      key, and the user is told nothing. Acceptance: a default hint for unmatched
+      statuses (name whether the provider or the key is at fault) and a hint on
+      `API_BAD_RESPONSE` naming `REIN_MODEL`/`REIN_BASE_URL`; one test per shape.
+
+- [ ] **46. The two commonest `rein new` refusals have no hint.** Evidence
+      (2026-11-30, H6 create matrix): `rein new P --media typo.mp4` raises
+      `CreateError("MEDIA_MISSING", "<path> does not exist")` with `hint=None`,
+      and `add_files(p, [])` raises `NO_FILES` with `hint=None`; the other four
+      create refusals carry an action. Acceptance: both name the next step
+      (check the path / list the files to import), asserted by code.
+
 - [HOLD] **10. Persist refused edits, not only landed ones.** The validator's
       refusals die in the caller: `.rein/ops.jsonl` records what landed and what
       was undone, so a refused proposal leaves no trace anywhere. rein's claim is
@@ -735,6 +772,18 @@ Audit runs, newest first: cursor — what was checked, verdict plus evidence.
 ## Log
 
 Newest first. One line per run: date — item — what landed — verification.
+
+- 2026-11-30 22:30 — **hardening / H6** — every refusal in the tree inventoried and
+  provoked: `scripts/error-hint-audit.py` + `docs/error-hint-audit.md` (+
+  `docs/error-hint-audit.json`). 242 literal-code sites from the AST plus 1,016
+  dynamic calls through the real functions (36/36 validator codes fired, 904 op
+  refusals over 20 ops × 24 arg shapes × both entry points, 6 create, 13 agent via
+  a local HTTP server, 1 graphic). **68 ACTION / 14 WEAK / 158 MISSING**; 141 of
+  the omissions are in classes that accept a `hint`, 17 in classes that cannot
+  (`CompositionError` 10, `CommentError` 7). The op surface refuses `BAD_ARGS` 834
+  times with a hint once, and `build_inverse(doc, "add_clip", {"clip": {}})` is a
+  `KeyError: 'id'` rather than a refusal. Queue 43–46 filed. Suite 438 passed,
+  1 skipped (unchanged; no product code touched).
 
 - 2026-11-30 11:30 — **item 38** — two editors on one project no longer share one
   preview proxy. `PreviewState` keys its snapshot to the port the server bound
