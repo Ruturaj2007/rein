@@ -210,7 +210,7 @@ Folded into the tracks that own the artefact: old item 8
 (`scripts/long-footage-report.py`) → **P1**; old item 11 (the 60-second demo) →
 **P3**. Two tracks building the same script is how a night ends in a revert.
 
-- [ ] **33. Two editors on one project fight over one preview proxy.** The proxy
+- [x] **38. Two editors on one project fight over one preview proxy.** The proxy
       is one file per project (`.rein/preview/preview.mp4`), so a second
       `rein preview` — another port, another window, or a script that forgot to
       shut its server down — rewrites the file the first server is streaming.
@@ -222,6 +222,17 @@ Folded into the tracks that own the artefact: old item 8
       line in `docs/harness.md` saying which editors may share a project. Not
       established as the cause of the one Undo click that did not land the same
       evening (the script now asserts the undo instead of trusting the click).
+      **Closed 2026-11-30:** `PreviewState` now writes under
+      `.rein/preview/<port>/preview.mp4`, keyed to the port the server bound (the
+      namespace is patched in by `create_server` once the socket has a port, so
+      port `0` works too); a bare `PreviewState` keeps the old single path.
+      Verified: two real `rein preview --no-browser` servers on one project
+      (ports 8911/8912) both reached `ready` and wrote
+      `.rein/preview/8911/preview.mp4` and `.rein/preview/8912/preview.mp4`
+      (250,987 B each), each served over HTTP 200; a test starts two servers on
+      one project and asserts distinct, non-empty snapshots. (Also renumbered
+      this item 33→38: it collided with the D3 item, and D3's 33–35 is a
+      contiguous range `docs/stranger-docs.md` cites.)
 
 - [HOLD] **10. Persist refused edits, not only landed ones.** The validator's
       refusals die in the caller: `.rein/ops.jsonl` records what landed and what
@@ -636,6 +647,18 @@ Audit runs, newest first: cursor — what was checked, verdict plus evidence.
 
 Newest first. One line per run: date — item — what landed — verification.
 
+- 2026-11-30 11:30 — **item 38** — two editors on one project no longer share one
+  preview proxy. `PreviewState` keys its snapshot to the port the server bound
+  (`.rein/preview/<port>/preview.mp4`), patched in by `create_server` after the
+  socket has a port, so port `0` is covered; a bare `PreviewState` keeps the old
+  single path. Verified: two real `rein preview --no-browser` servers on one
+  project (ports 8911/8912) both reached `ready` and each served its own 250,987 B
+  `preview.mp4`; a new test starts two servers on one project and asserts
+  distinct, non-empty snapshots. Suite 438 passed, 1 skipped (was 436), same
+  under `env -u REIN_API_KEY -u TOKENHARBOR_API_KEY`. Also renumbered this item
+  33→38 — it collided with the D3 item, and D3's 33–35 is a contiguous range
+  `docs/stranger-docs.md` cites.
+
 - 2026-11-29 18:22 — **proof / P3** — `scripts/demo-capture.sh`: a 67.1s screen
   capture of the served editor, scripted so it re-shoots after any change.
   Seven asserted beats (fades, two trims 1:00.0→0:58.0, a 0.4s dissolve, a real
@@ -645,7 +668,7 @@ Newest first. One line per run: date — item — what landed — verification.
   cut it renders 58.0s/1740 frames in 9.02s, `look --file` clean at −21.77 LUFS;
   contact sheet 1950x988, 12 tiles. Artefacts in `~/.cache/rein-demo/`
   (`demo.mp4`, `contact-sheet.png`, `film/out.mp4`). Suite 436 passed, 1 skipped
-  (also under `env -u REIN_API_KEY -u TOKENHARBOR_API_KEY`). Files queue 33
+  (also under `env -u REIN_API_KEY -u TOKENHARBOR_API_KEY`). Files queue 38
   (two servers, one proxy) and notes that `look` on a dark capture is queue 27.
 
 - 2026-11-29 11:38 — **proof / P2** — re-landed `scripts/smoke-e2e.sh` (queue 16)

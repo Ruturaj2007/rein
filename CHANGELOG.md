@@ -48,6 +48,13 @@ fix.
 
 ### Fixed
 
+- **Two preview servers on one project overwrote each other's proxy.** The proxy
+  was one file per project (`.rein/preview/preview.mp4`), so a second
+  `rein preview` — another port, another window, or a leftover server — rewrote
+  the file the first was streaming, and the live page flipped to
+  `preview.status: error` mid-playback. Each server now writes under
+  `.rein/preview/<port>/`, keyed to the port it bound, so several editors can
+  open one project at once.
 - **The four most likely first-run failures name themselves.** A machine with no
   `ffmpeg`/`ffprobe` printed a `subprocess` traceback; a mistyped project path
   printed a bare sentence with no next step; `rein index` with no cached model

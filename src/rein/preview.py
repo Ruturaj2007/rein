@@ -129,11 +129,16 @@ class PreviewState:
         project_path: Path,
         *,
         probe_fn: Callable[[Path], MediaProbe] = default_probe,
+        namespace: str | None = None,
     ):
         self.project_path = Path(project_path)
         self.base_dir = self.project_path.parent
         self.probe_fn = probe_fn
-        self.output = self.base_dir / ".rein" / "preview" / "preview.mp4"
+        # The proxy is one file per project, so a second server streaming the
+        # same project would rewrite the file the first is serving. Each server
+        # carries a namespace — the port it actually bound — so its snapshot is
+        # its own. An empty namespace keeps the pre-namespace single path.
+        self.namespace = str(namespace) if namespace else ""
         self._lock = threading.Lock()
         self._snapshot_lock = threading.Lock()
         self._validated_signature: tuple[int, int] | None = None
@@ -147,6 +152,22 @@ class PreviewState:
         self._error: str | None = None
         self._speech: list[tuple[float, float]] = []
         self.agent = AgentRun(self.project_path, probe_fn=probe_fn)
+
+    # -- paths -------------------------------------------------------------
+
+    @property
+    def snapshot_dir(self) -> Path:
+        """This server's snapshot directory, keyed by the port it bound.
+
+        Two servers on one project write to different directories, so neither
+        overwrites the file the other is streaming.
+        """
+        root = self.base_dir / ".rein" / "preview"
+        return root / self.namespace if self.namespace else root
+
+    @property
+    def output(self) -> Path:
+        return self.snapshot_dir / "preview.mp4"
 
     # -- internals ---------------------------------------------------------
 
@@ -942,13 +963,26 @@ def create_server(
     classic: bool = False,
 ) -> tuple[ThreadingHTTPServer, Workspace]:
     """Serve a workspace. With no project, the app starts on the start screen."""
+    # The proxy is one file per project, so two servers on one project must not
+    # share it. The port is only known after the socket binds, and the workspace
+    # may open its project before that, so the namespace is patched in once the
+    # real port exists: the factory reads it for later opens, and a preview the
+    # workspace already created is updated in place.
+    namespace = {"port": str(port)}
+
+    def preview_factory(path: Path) -> PreviewState:
+        return PreviewState(path, probe_fn=probe_fn, namespace=namespace["port"])
+
     workspace = Workspace(
         project_path,
-        preview_factory=lambda path: PreviewState(path, probe_fn=probe_fn),
+        preview_factory=preview_factory,
         probe_fn=probe_fn,
         library=library,
     )
     server = _PreviewHTTPServer((host, port), make_handler(workspace, classic=classic))
+    namespace["port"] = str(server.server_address[1])
+    if workspace.preview is not None:
+        workspace.preview.namespace = namespace["port"]
     return server, workspace
 
 

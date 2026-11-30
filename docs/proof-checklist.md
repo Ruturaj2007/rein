@@ -83,7 +83,7 @@ things the capture taught: an edit bumps the preview proxy, which restarts at
 frame 0 — inside take-a's fade, so the stage goes black unless the playhead is
 parked and playing; and two `rein preview` servers on one project share one
 `.rein/preview/preview.mp4`, so a leftover second server fails the beat with
-`preview.status: error` (filed as queue 33). `look` on the capture itself
+`preview.status: error` (filed as queue 38). `look` on the capture itself
 reports `MOSTLY_BLACK` by design — that is queue 27, not a new defect.
 
 2026-11-29 P2 — `scripts/smoke-e2e.sh` re-landed so the artefact survives the

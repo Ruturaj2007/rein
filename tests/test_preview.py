@@ -275,6 +275,44 @@ def test_failed_render_is_reported(project_path, monkeypatch):
     assert snapshot["preview"]["stale"] is False
 
 
+def test_two_servers_on_one_project_keep_separate_proxies(project_path):
+    """A second editor on one project must not overwrite the first's proxy.
+
+    The proxy is one file per project, so a leftover server used to clobber the
+    snapshot the live one was streaming (P3, 2026-11-29). Keying each server's
+    snapshot to the port it bound keeps the two apart.
+    """
+    servers = [create_server(project_path, "127.0.0.1", 0) for _ in range(2)]
+    threads = []
+    try:
+        for httpd, _workspace in servers:
+            thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+            thread.start()
+            threads.append(thread)
+        for httpd, _workspace in servers:
+            base = f"http://127.0.0.1:{httpd.server_address[1]}"
+            wait_for(base, lambda s: s["preview"]["status"] == "ready")
+
+        outputs = [workspace.preview.output for _httpd, workspace in servers]
+        assert outputs[0] != outputs[1]
+        for (httpd, _workspace), path in zip(servers, outputs):
+            assert path.parent.name == str(httpd.server_address[1])
+            assert path.exists() and path.stat().st_size > 0
+    finally:
+        for httpd, _workspace in servers:
+            httpd.shutdown()
+            httpd.server_close()
+        for thread in threads:
+            thread.join(timeout=5)
+
+
+def test_preview_state_without_a_namespace_keeps_the_legacy_path(project_path):
+    """A bare PreviewState (no serving port) is unchanged."""
+    project = PreviewState(project_path)
+    assert project.namespace == ""
+    assert project.output == project.base_dir / ".rein" / "preview" / "preview.mp4"
+
+
 def test_invalid_project_is_reported(server, project_path):
     wait_for(server, lambda s: s["preview"]["status"] == "ready")
     project_path.write_text("{broken")
