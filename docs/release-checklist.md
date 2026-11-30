@@ -61,10 +61,21 @@ human step becomes five minutes of clicking instead of an evening of yak-shaving
       signing key (so `git commit -S` would fail — the script uses a plain
       commit), `$EDITOR` is unset (so the script names `nano`), and `gh run watch`
       needs an explicit run id (the script derives it).
-- [ ] **R8. Each release-workflow step that can run outside Actions has been run
+- [x] **R8. Each release-workflow step that can run outside Actions has been run
       outside Actions**, with the result recorded in `docs/release.md`. The
       pipeline has never executed the publish job; the first time should not be
-      the real time.
+      the real time. **Done 2026-11-30:** `scripts/check-release-workflow.py`
+      reads the `run:` steps out of `release.yml` itself — so a renamed step fails
+      the check instead of passing against a stale copy — and executes the two
+      that are pure repo logic in a temp dir holding copies of the files they
+      read: the tag gate passes on `v0.13.1` and refuses `v0.13.1-mismatch`, and
+      the release body is exactly `## [0.13.1]`. Every other step carries its
+      reason in the script's table, and an unclassified `run:` step fails it. The
+      `publish` job is the one step with no outside-Actions equivalent (it needs
+      the `environment: pypi` OIDC token), so the record points at Part 5's
+      dispatch for it. Three planted faults were proved to fire. `npm run build`
+      and `npx tauri build --bundles app` were also run by hand on this Mac. The
+      record is `docs/release.md` § "What has already been run outside Actions".
 - [ ] **R9. The README's first command block works verbatim on a clean shell**
       with no checkout: `pip install rein-video`, `rein doctor`, one real verb.
       Until PyPI exists, prove the block with a local wheel path and say which
@@ -175,3 +186,19 @@ output that mattered.
   venv that never saw the checkout and `rein --version` → `rein 0.13.1`. Suite 436
   passed, 1 skipped, same under `env -u REIN_API_KEY -u TOKENHARBOR_API_KEY`. No
   tag, no push of a tag, no PyPI, no visibility change.
+- 2026-11-30 — **R8** — `.venv/bin/python scripts/check-release-workflow.py` →
+  exit 0: it reads 28 steps / 12 `run:` steps out of `release.yml`, and runs the
+  two that are pure repo logic in a temp dir holding copies of `pyproject.toml`
+  and `CHANGELOG.md`. `GITHUB_REF_NAME=v0.13.1` → `version 0.13.1 matches the tag`
+  (exit 0); `GITHUB_REF_NAME=v0.13.1-mismatch` → `pyproject says 0.13.1 but the tag
+  says 0.13.1-mismatch` (exit 1); the release body is exactly
+  `## [0.13.1] — 2026-11-06`, one section, exit 0. Three planted faults all fire —
+  an unclassified `run:` step, the gate step renamed, the CHANGELOG heading
+  missing — so the check is known to fail, not just known to pass. Run by hand
+  outside Actions: `npm run build` reproduces `src/rein/app_dist` byte-for-byte
+  (tree hash unchanged) and `npx tauri build --bundles app` → `Rein.app` 5.91 MiB
+  in 2m07s. The by-hand run of the release-body step found a defect (queue 40: a
+  version with no CHANGELOG section publishes the whole file as the release body).
+  The record is `docs/release.md` § "What has already been run outside Actions".
+  Suite 438 passed, 1 skipped. No tag, no push of a tag, no PyPI, no visibility
+  change.

@@ -252,6 +252,22 @@ Folded into the tracks that own the artefact: old item 8
       `rein validate` reports the code instead of a traceback. (D4 did not hit
       it in the page: its example uses `media.end`.)
 
+- [ ] **40. The release body falls back to the whole changelog.** The
+      `github-release` job's body step ends in
+      `print((match.group(0) if match else text).strip())`, so when the tag's
+      version has no `## [x.y.z]` section in `CHANGELOG.md` the release notes
+      become the entire file. The `build` job gates the tag against
+      `pyproject.toml` but nothing gates it against the changelog. Evidence
+      (2026-11-30, R8): running that step verbatim outside Actions with the
+      `## [0.13.1]` heading renamed to `## [0.13.10]` wrote a 286-line
+      `release-body.md` — the whole changelog, starting `# Changelog` — for
+      `GITHUB_REF_NAME=v0.13.1`. `scripts/check-release-workflow.py` fails that
+      case; the workflow itself does not. Acceptance: the step exits non-zero (or
+      leaves the body empty and lets `softprops/action-gh-release` generate the
+      notes) when the version has no section, so a forgotten `nano CHANGELOG.md`
+      in `docs/release.md` Part 3 fails the job instead of publishing history as
+      notes.
+
 - [HOLD] **10. Persist refused edits, not only landed ones.** The validator's
       refusals die in the caller: `.rein/ops.jsonl` records what landed and what
       was undone, so a refused proposal leaves no trace anywhere. rein's claim is

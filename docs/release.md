@@ -178,6 +178,40 @@ Remember: **a tag runs the workflow as of that tag.** Editing `release.yml` afte
 tagging does not change a run already started, so to test a workflow *change* you
 must dispatch it or tag a commit that contains it.
 
+### What has already been run outside Actions
+
+Half of `release.yml` is not the runner at all — it is shell and Python that reads
+files in this repo. That half has been run here, off the runner, so the first time
+each piece executes in a release is not the first time anyone has debugged it:
+
+```sh
+.venv/bin/python scripts/check-release-workflow.py      # exit 0 = they behave
+```
+
+It reads the steps out of `release.yml` itself, so a renamed step fails the check
+instead of passing against a stale copy, and it fails on any `run:` step nobody
+has classified as runnable, covered elsewhere or Actions-only. It runs the two
+pure steps in a temp dir holding copies of `pyproject.toml` and `CHANGELOG.md`.
+
+Observed 2026-11-30 (version `0.13.1`, tag `v0.13.1`):
+
+| workflow step | how it is accounted for | what happened |
+|---|---|---|
+| `the tag agrees with the version` (build) | **run here** | `GITHUB_REF_NAME=v0.13.1` → `version 0.13.1 matches the tag` (exit 0); `v0.13.1-mismatch` → `pyproject says 0.13.1 but the tag says 0.13.1-mismatch` (exit 1) |
+| `the body is this version's changelog section` (github-release) | **run here** | `release-body.md` is exactly `## [0.13.1] — 2026-11-06`, one section, exit 0 |
+| `the frontend the shell points at` (macos-app) | **run by hand** | `npm run build` reproduces the committed `src/rein/app_dist` byte-for-byte |
+| `the app bundle, unsigned` (macos-app) | **run by hand** | `npx tauri build --bundles app` → `Rein.app` (5.91 MiB, `rein-app` arm64) in 2m07s |
+| `python -m build`, `twine check`, the suite, the wheel install (build, test) | **covered** by `scripts/verify-install.sh` and the suite | green on every run |
+| `npm ci` (graphics, app) | needs Node and the network | the app build above consumes the installed `graphics/node_modules` |
+| `apt-get install ffmpeg` (test) | runner-only | `ffmpeg`/`ffprobe` are on this Mac's `PATH` |
+| every `uses:` step, and `pypa/gh-action-pypi-publish` | **Actions-only** | they *are* the pipeline, not logic with an outside-Actions equivalent |
+| the **`publish` job** | **cannot run outside Actions** | it needs the OIDC token GitHub mints for `environment: pypi`; Part 3 is its first real run, and Part 5's dispatch proves every other job without it |
+
+One thing this surfaced: the release-body step falls back to the *whole* changelog
+when the version has no `## [x.y.z]` section, so a tag whose changelog was never
+dated publishes 286 lines of history as the release notes. The check above fails
+that case; the workflow does not (queue 40).
+
 ## Part 6 — If it goes wrong
 
 - **The run is red before publish.** Nothing is on PyPI. Fix, commit, and move the
