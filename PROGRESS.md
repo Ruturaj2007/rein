@@ -239,7 +239,7 @@ Folded into the tracks that own the artefact: old item 8
       this item 33→38: it collided with the D3 item, and D3's 33–35 is a
       contiguous range `docs/stranger-docs.md` cites.)
 
-- **39. A `clip:` anchor in a source bound is a traceback, not a refusal.**
+- [x] **39. A `clip:` anchor in a source bound is a traceback, not a refusal.**
       `resolve()` only catches its own `_Unresolved` for `timeline_start`
       (`resolver.py:272`), so a `clip:<id>` used as `source_in`/`source_out`
       escapes `validate()` — `rein validate` prints a Python traceback ending
@@ -251,6 +251,21 @@ Folded into the tracks that own the artefact: old item 8
       too, a test covers both the self-reference and the unknown id, and
       `rein validate` reports the code instead of a traceback. (D4 did not hit
       it in the page: its example uses `media.end`.)
+      **Closed 2026-12-01:** the source-bound calls are wrapped like
+      `timeline_start` — a `clip:` anchor that has no position yet defers the
+      clip to a later pass (so pass order no longer decides the outcome) and,
+      if it never resolves, the existing end-of-loop check raises
+      `UNRESOLVABLE_ANCHORS` naming the referenced id. Verified: `rein validate`
+      on both crash copies prints `[ERROR UNRESOLVABLE_ANCHORS] tracks: could
+      not resolve clips: take — take's source_in/source_out references clip
+      'take'/'nope', which never resolves`, exit 1, where HEAD printed the
+      `_Unresolved` traceback; MCP `get_timeline` returns
+      `{"ok": false, "errors": [{"code": "UNRESOLVABLE_ANCHORS", ...}]}` instead
+      of `-32603`; the clean project still renders 60 frames and `look --file`
+      exits 0; three new tests in `test_resolver.py`, all three red against the
+      pre-fix resolver. Suite 441 passed, 1 skipped (was 438), also under
+      `env -u REIN_API_KEY -u TOKENHARBOR_API_KEY`. (This item was filed without
+      a checkbox; the tick adds it.)
 
 - [ ] **40. The release body falls back to the whole changelog.** The
       `github-release` job's body step ends in
@@ -772,6 +787,17 @@ Audit runs, newest first: cursor — what was checked, verdict plus evidence.
 ## Log
 
 Newest first. One line per run: date — item — what landed — verification.
+
+- 2026-12-01 00:10 — **item 39** — a `clip:` anchor in a source bound is a
+  refusal, not a traceback. `source_in`/`source_out` now defer like
+  `timeline_start` and, when the referenced clip never resolves, raise
+  `UNRESOLVABLE_ANCHORS` naming it (`rein validate` printed
+  `rein.resolver._Unresolved: take` before; MCP said `-32603`). Verified: both
+  crash copies now print the code, exit 1; MCP `get_timeline` returns
+  `ok: false` with that code; the clean project still renders (60 frames,
+  `look --file` OK); 3 new tests, all red against HEAD's resolver. Suite 441
+  passed, 1 skipped (was 438), same under `env -u REIN_API_KEY -u
+  TOKENHARBOR_API_KEY`. CHANGELOG `[Unreleased]` carries the fix.
 
 - 2026-11-30 22:30 — **hardening / H6** — every refusal in the tree inventoried and
   provoked: `scripts/error-hint-audit.py` + `docs/error-hint-audit.md` (+

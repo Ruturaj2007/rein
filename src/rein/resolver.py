@@ -238,6 +238,9 @@ def resolve(
     fps = project.fps
     markers = _resolve_markers(project, fps)
     clip_ranges: dict[str, tuple[int, int]] = {}
+    # why a clip was deferred: the anchor it could not resolve yet, so the final
+    # refusal names the binding that stalled rather than only the clip
+    deferred: dict[str, str] = {}
     resolved_by_track: dict[str, list[ResolvedClip]] = {t.id: [] for t in project.tracks}
     pending = [(track, clip) for track in project.tracks for clip in track.clips]
     total = len(pending)
@@ -309,28 +312,38 @@ def resolve(
                     media_path = base / ".rein" / "graphics" / f"{key}.webm"
                 else:
                     media_frames = seconds_to_frames(probes[clip.media].duration, fps)
-                    source_in = resolve_anchor(
-                        clip.source_in,
-                        fps=fps,
-                        media_frames=media_frames,
-                        markers=markers,
-                        clip_ranges=clip_ranges,
-                        path=f"{path}.source_in",
-                        source_index=source_index,
-                        source_media=clip.media,
-                        allow_source=True,
-                    )
-                    source_out = resolve_anchor(
-                        clip.source_out,
-                        fps=fps,
-                        media_frames=media_frames,
-                        markers=markers,
-                        clip_ranges=clip_ranges,
-                        path=f"{path}.source_out",
-                        source_index=source_index,
-                        source_media=clip.media,
-                        allow_source=True,
-                    )
+                    try:
+                        source_in = resolve_anchor(
+                            clip.source_in,
+                            fps=fps,
+                            media_frames=media_frames,
+                            markers=markers,
+                            clip_ranges=clip_ranges,
+                            path=f"{path}.source_in",
+                            source_index=source_index,
+                            source_media=clip.media,
+                            allow_source=True,
+                        )
+                        source_out = resolve_anchor(
+                            clip.source_out,
+                            fps=fps,
+                            media_frames=media_frames,
+                            markers=markers,
+                            clip_ranges=clip_ranges,
+                            path=f"{path}.source_out",
+                            source_index=source_index,
+                            source_media=clip.media,
+                            allow_source=True,
+                        )
+                    except _Unresolved as exc:
+                        # A `clip:` anchor is a *timeline* position, so it can
+                        # only be read from a clip that already resolved. Defer
+                        # rather than escape: a later pass may resolve the
+                        # referenced clip (order should not decide the outcome),
+                        # and if it never does the loop ends and the refusal
+                        # below names this binding instead of a traceback.
+                        deferred.setdefault(clip.id, str(exc.args[0]))
+                        continue
                     if source_in < 0 or source_out > media_frames:
                         raise ResolveError(
                             "SOURCE_OUT_OF_BOUNDS",
@@ -398,11 +411,28 @@ def resolve(
 
     unresolved = [clip.id for _, clip in pending if clip.id not in clip_ranges]
     if unresolved:
+        # A clip can stall on its own timeline_start (a cycle or a typo) or on a
+        # `clip:` anchor in a source bound; say which, so the reader is not sent
+        # hunting through every anchor of a clip that has only one bad one.
+        stuck = [
+            f"{clip_id}'s source_in/source_out references clip {deferred[clip_id]!r}, "
+            "which never resolves"
+            for clip_id in sorted(unresolved)
+            if clip_id in deferred
+        ]
+        hint = "check for cyclic clip:<id> references or unknown clip ids"
+        if stuck:
+            hint = (
+                "a source_in/source_out cannot use 'clip:<id>' of itself or of a clip "
+                "that never resolves; use 'media.start'/'media.end', seconds, or a "
+                "'word:'/'shot:' anchor"
+            )
         raise ResolveError(
             "UNRESOLVABLE_ANCHORS",
             "tracks",
-            f"could not resolve clips: {', '.join(sorted(unresolved))}",
-            "check for cyclic clip:<id> references or unknown clip ids",
+            f"could not resolve clips: {', '.join(sorted(unresolved))}"
+            + (f" — {'; '.join(stuck)}" if stuck else ""),
+            hint,
         )
 
     for track_id in resolved_by_track:
