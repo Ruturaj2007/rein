@@ -1,0 +1,1097 @@
+{
+  "generated": "2026-11-30T10:59:50.970730+00:00",
+  "host": {
+    "host": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+    "machine": "arm64",
+    "cpu": "Apple M4",
+    "cores": "10",
+    "memory_gb": 17.2,
+    "ffmpeg": "ffmpeg version 9.0.1 Copyright (c) 2000-2026 the FFmpeg developers",
+    "python": "3.14.7",
+    "whisper_model": "small.en",
+    "rein": "rein 0.13.1 \u00b7 Python 3.14.7 \u00b7 Darwin 27.2.0 arm64"
+  },
+  "repeats": 3,
+  "wall_clock_s": 893.2354688749765,
+  "sources": {
+    "360p@5s": {
+      "mb": 0.807135,
+      "mbps": 1.2914160000000001,
+      "encode_s": 0.1765430829836987
+    },
+    "360p@30s": {
+      "mb": 4.87265,
+      "mbps": 1.2993733333333333,
+      "encode_s": 0.6794964580330998
+    },
+    "360p@120s": {
+      "mb": 19.532112,
+      "mbps": 1.3021408,
+      "encode_s": 2.463227917032782
+    },
+    "540p@5s": {
+      "mb": 1.548045,
+      "mbps": 2.4768719999999997,
+      "encode_s": 0.22992316697491333
+    },
+    "540p@30s": {
+      "mb": 9.397956,
+      "mbps": 2.5061216,
+      "encode_s": 0.980462959036231
+    },
+    "540p@120s": {
+      "mb": 37.587062,
+      "mbps": 2.5058041333333336,
+      "encode_s": 3.770859415992163
+    },
+    "1080p@5s": {
+      "mb": 5.8134,
+      "mbps": 9.30144,
+      "encode_s": 0.5444239999633282
+    },
+    "1080p@30s": {
+      "mb": 35.158682,
+      "mbps": 9.375648533333333,
+      "encode_s": 3.258694249961991
+    },
+    "1080p@120s": {
+      "mb": 140.701226,
+      "mbps": 9.380081733333332,
+      "encode_s": 12.76128241600236
+    }
+  },
+  "cells": [
+    {
+      "cell": "360p@5s",
+      "kind": "single",
+      "width": 640,
+      "height": 360,
+      "seconds": 5,
+      "clips": 1,
+      "error": "",
+      "new": {
+        "median_s": 0.2656401250278577,
+        "samples_s": [
+          0.2840845000464469,
+          0.25802229199325666,
+          0.2656401250278577
+        ]
+      },
+      "index": {
+        "median_s": 3.833177833002992,
+        "samples_s": [
+          3.8214975420269184,
+          3.8462708339793608,
+          3.833177833002992
+        ]
+      },
+      "render": {
+        "median_s": 0.5675545409903862,
+        "samples_s": [
+          0.5675545409903862,
+          0.5567819580319338,
+          0.56982950004749
+        ]
+      },
+      "counts": {
+        "words": 19,
+        "shots": 1,
+        "silences": 0,
+        "beats": 9,
+        "sentences": 1,
+        "db_mb": 0.135168
+      },
+      "output": {
+        "bytes": 724933,
+        "mb": 0.724933,
+        "seconds": 5.0,
+        "mbps": 1.1598928000000002,
+        "width": 640,
+        "height": 360,
+        "fps": "30/1",
+        "frames": 150,
+        "has_audio": true
+      },
+      "index_speed": 1.3044007394989277,
+      "render_speed": 8.809726006728745,
+      "ok": true
+    },
+    {
+      "cell": "360p@30s",
+      "kind": "single",
+      "width": 640,
+      "height": 360,
+      "seconds": 30,
+      "clips": 1,
+      "error": "",
+      "new": {
+        "median_s": 0.2696334579959512,
+        "samples_s": [
+          0.25970900000538677,
+          0.2696334579959512,
+          0.27534033299889416
+        ]
+      },
+      "index": {
+        "median_s": 8.571750333998352,
+        "samples_s": [
+          8.542558791988995,
+          8.588353874976747,
+          8.571750333998352
+        ]
+      },
+      "render": {
+        "median_s": 1.6275930409901775,
+        "samples_s": [
+          1.6025829589925706,
+          1.6984326670062728,
+          1.6275930409901775
+        ]
+      },
+      "counts": {
+        "words": 107,
+        "shots": 1,
+        "silences": 0,
+        "beats": 54,
+        "sentences": 1,
+        "db_mb": 0.135168
+      },
+      "output": {
+        "bytes": 4327684,
+        "mb": 4.327684,
+        "seconds": 30.0,
+        "mbps": 1.1540490666666665,
+        "width": 640,
+        "height": 360,
+        "fps": "30/1",
+        "frames": 900,
+        "has_audio": true
+      },
+      "index_speed": 3.4998686185492636,
+      "render_speed": 18.432125994928636,
+      "ok": true
+    },
+    {
+      "cell": "360p@120s",
+      "kind": "single",
+      "width": 640,
+      "height": 360,
+      "seconds": 120,
+      "clips": 1,
+      "error": "",
+      "new": {
+        "median_s": 0.2653854580130428,
+        "samples_s": [
+          0.2576586669893004,
+          0.2810429170494899,
+          0.2653854580130428
+        ]
+      },
+      "index": {
+        "median_s": 25.094512875017244,
+        "samples_s": [
+          25.094512875017244,
+          25.069384416972753,
+          25.32196287502302
+        ]
+      },
+      "render": {
+        "median_s": 5.584469082998112,
+        "samples_s": [
+          5.358632457966451,
+          5.86402525001904,
+          5.584469082998112
+        ]
+      },
+      "counts": {
+        "words": 434,
+        "shots": 1,
+        "silences": 0,
+        "beats": 234,
+        "sentences": 18,
+        "db_mb": 0.192512
+      },
+      "output": {
+        "bytes": 17299415,
+        "mb": 17.299415,
+        "seconds": 120.0,
+        "mbps": 1.1532943333333334,
+        "width": 640,
+        "height": 360,
+        "fps": "30/1",
+        "frames": 3600,
+        "has_audio": true
+      },
+      "index_speed": 4.781921872628402,
+      "render_speed": 21.488166236847725,
+      "ok": true
+    },
+    {
+      "cell": "540p@5s",
+      "kind": "single",
+      "width": 960,
+      "height": 540,
+      "seconds": 5,
+      "clips": 1,
+      "error": "",
+      "new": {
+        "median_s": 0.26340841699857265,
+        "samples_s": [
+          0.26938408403657377,
+          0.26340841699857265,
+          0.25946704199304804
+        ]
+      },
+      "index": {
+        "median_s": 3.8677829589578323,
+        "samples_s": [
+          3.970873291953467,
+          3.8677829589578323,
+          3.8557099999743514
+        ]
+      },
+      "render": {
+        "median_s": 0.6870554170454852,
+        "samples_s": [
+          0.6828280000481755,
+          0.6965319170267321,
+          0.6870554170454852
+        ]
+      },
+      "counts": {
+        "words": 19,
+        "shots": 1,
+        "silences": 0,
+        "beats": 9,
+        "sentences": 1,
+        "db_mb": 0.135168
+      },
+      "output": {
+        "bytes": 1316855,
+        "mb": 1.316855,
+        "seconds": 5.0,
+        "mbps": 2.106968,
+        "width": 960,
+        "height": 540,
+        "fps": "30/1",
+        "frames": 150,
+        "has_audio": true
+      },
+      "index_speed": 1.292730241861152,
+      "render_speed": 7.277433342278683,
+      "ok": true
+    },
+    {
+      "cell": "540p@30s",
+      "kind": "single",
+      "width": 960,
+      "height": 540,
+      "seconds": 30,
+      "clips": 1,
+      "error": "",
+      "new": {
+        "median_s": 0.2666332499939017,
+        "samples_s": [
+          0.2666332499939017,
+          0.263329999987036,
+          0.27214779204223305
+        ]
+      },
+      "index": {
+        "median_s": 8.837052042013966,
+        "samples_s": [
+          8.837052042013966,
+          8.854335249983706,
+          8.81846499996027
+        ]
+      },
+      "render": {
+        "median_s": 2.2692893329658546,
+        "samples_s": [
+          2.2040567079675384,
+          2.2692893329658546,
+          2.321234624949284
+        ]
+      },
+      "counts": {
+        "words": 107,
+        "shots": 1,
+        "silences": 0,
+        "beats": 54,
+        "sentences": 1,
+        "db_mb": 0.135168
+      },
+      "output": {
+        "bytes": 7952334,
+        "mb": 7.952334,
+        "seconds": 30.0,
+        "mbps": 2.1206224,
+        "width": 960,
+        "height": 540,
+        "fps": "30/1",
+        "frames": 900,
+        "has_audio": true
+      },
+      "index_speed": 3.3947972533567876,
+      "render_speed": 13.219997804683375,
+      "ok": true
+    },
+    {
+      "cell": "540p@120s",
+      "kind": "single",
+      "width": 960,
+      "height": 540,
+      "seconds": 120,
+      "clips": 1,
+      "error": "",
+      "new": {
+        "median_s": 0.2756863750400953,
+        "samples_s": [
+          0.2756863750400953,
+          0.2725133750354871,
+          0.28954533400246873
+        ]
+      },
+      "index": {
+        "median_s": 26.27083491696976,
+        "samples_s": [
+          26.27083491696976,
+          26.229218666965608,
+          26.371290958020836
+        ]
+      },
+      "render": {
+        "median_s": 8.727212374971714,
+        "samples_s": [
+          8.707999792008195,
+          8.727212374971714,
+          8.833653834008146
+        ]
+      },
+      "counts": {
+        "words": 434,
+        "shots": 1,
+        "silences": 0,
+        "beats": 234,
+        "sentences": 18,
+        "db_mb": 0.192512
+      },
+      "output": {
+        "bytes": 31790415,
+        "mb": 31.790415,
+        "seconds": 120.0,
+        "mbps": 2.119361,
+        "width": 960,
+        "height": 540,
+        "fps": "30/1",
+        "frames": 3600,
+        "has_audio": true
+      },
+      "index_speed": 4.567803055337441,
+      "render_speed": 13.750095086965148,
+      "ok": true
+    },
+    {
+      "cell": "1080p@5s",
+      "kind": "single",
+      "width": 1920,
+      "height": 1080,
+      "seconds": 5,
+      "clips": 1,
+      "error": "",
+      "new": {
+        "median_s": 0.2760114999837242,
+        "samples_s": [
+          0.26820008299546316,
+          0.2815737499622628,
+          0.2760114999837242
+        ]
+      },
+      "index": {
+        "median_s": 4.291647667007055,
+        "samples_s": [
+          4.291647667007055,
+          4.308426958043128,
+          4.232675792009104
+        ]
+      },
+      "render": {
+        "median_s": 1.4955488339764997,
+        "samples_s": [
+          1.4735672079841606,
+          1.4963309580343775,
+          1.4955488339764997
+        ]
+      },
+      "counts": {
+        "words": 19,
+        "shots": 1,
+        "silences": 0,
+        "beats": 9,
+        "sentences": 1,
+        "db_mb": 0.135168
+      },
+      "output": {
+        "bytes": 4911411,
+        "mb": 4.911411,
+        "seconds": 5.0,
+        "mbps": 7.8582576,
+        "width": 1920,
+        "height": 1080,
+        "fps": "30/1",
+        "frames": 150,
+        "has_audio": true
+      },
+      "index_speed": 1.165053701504565,
+      "render_speed": 3.3432542531597247,
+      "ok": true
+    },
+    {
+      "cell": "1080p@30s",
+      "kind": "single",
+      "width": 1920,
+      "height": 1080,
+      "seconds": 30,
+      "clips": 1,
+      "error": "",
+      "new": {
+        "median_s": 0.2837311670300551,
+        "samples_s": [
+          0.2854534169891849,
+          0.2771846249816008,
+          0.2837311670300551
+        ]
+      },
+      "index": {
+        "median_s": 10.736114249972161,
+        "samples_s": [
+          10.736114249972161,
+          10.622819500043988,
+          10.739838458015583
+        ]
+      },
+      "render": {
+        "median_s": 7.552651208010502,
+        "samples_s": [
+          7.552651208010502,
+          7.578012125042733,
+          7.370005042001139
+        ]
+      },
+      "counts": {
+        "words": 107,
+        "shots": 1,
+        "silences": 0,
+        "beats": 54,
+        "sentences": 1,
+        "db_mb": 0.14336
+      },
+      "output": {
+        "bytes": 29742106,
+        "mb": 29.742106,
+        "seconds": 30.0,
+        "mbps": 7.9312282666666665,
+        "width": 1920,
+        "height": 1080,
+        "fps": "30/1",
+        "frames": 900,
+        "has_audio": true
+      },
+      "index_speed": 2.794307074375423,
+      "render_speed": 3.972115112131931,
+      "ok": true
+    },
+    {
+      "cell": "1080p@120s",
+      "kind": "single",
+      "width": 1920,
+      "height": 1080,
+      "seconds": 120,
+      "clips": 1,
+      "error": "",
+      "new": {
+        "median_s": 0.3334420840255916,
+        "samples_s": [
+          0.3059345409856178,
+          0.3334420840255916,
+          0.3513675419962965
+        ]
+      },
+      "index": {
+        "median_s": 33.75126500002807,
+        "samples_s": [
+          33.14361933397595,
+          33.75126500002807,
+          33.78529633296421
+        ]
+      },
+      "render": {
+        "median_s": 29.07156999997096,
+        "samples_s": [
+          28.83246095798677,
+          29.07156999997096,
+          29.268219250021502
+        ]
+      },
+      "counts": {
+        "words": 434,
+        "shots": 1,
+        "silences": 0,
+        "beats": 234,
+        "sentences": 18,
+        "db_mb": 0.192512
+      },
+      "output": {
+        "bytes": 118726228,
+        "mb": 118.726228,
+        "seconds": 120.0,
+        "mbps": 7.915081866666667,
+        "width": 1920,
+        "height": 1080,
+        "fps": "30/1",
+        "frames": 3600,
+        "has_audio": true
+      },
+      "index_speed": 3.5554222930577626,
+      "render_speed": 4.127744046851266,
+      "ok": true
+    }
+  ],
+  "brackets": {
+    "rows": [
+      {
+        "cell": "360p@5s",
+        "kind": "flat",
+        "width": 640,
+        "height": 360,
+        "seconds": 5,
+        "render": {
+          "median_s": 0.4756807910162024,
+          "samples_s": [
+            0.4756807910162024,
+            0.498622165992856,
+            0.4649071249878034
+          ]
+        },
+        "render_speed": 10.511250600047232,
+        "output": {
+          "bytes": 128211,
+          "mb": 0.128211,
+          "seconds": 5.0,
+          "mbps": 0.20513759999999998,
+          "width": 640,
+          "height": 360,
+          "fps": "30/1",
+          "frames": 150,
+          "has_audio": true
+        },
+        "ok": true,
+        "isolates": "flat-colour source: the encoder's floor for this canvas"
+      },
+      {
+        "cell": "360p@30s",
+        "kind": "flat",
+        "width": 640,
+        "height": 360,
+        "seconds": 30,
+        "render": {
+          "median_s": 1.4163287920528091,
+          "samples_s": [
+            1.416755833022762,
+            1.4163287920528091,
+            1.4117362500401214
+          ]
+        },
+        "render_speed": 21.18152237554839,
+        "output": {
+          "bytes": 750251,
+          "mb": 0.750251,
+          "seconds": 30.0,
+          "mbps": 0.20006693333333334,
+          "width": 640,
+          "height": 360,
+          "fps": "30/1",
+          "frames": 900,
+          "has_audio": true
+        },
+        "ok": true,
+        "isolates": "flat-colour source: the encoder's floor for this canvas"
+      },
+      {
+        "cell": "360p@120s",
+        "kind": "flat",
+        "width": 640,
+        "height": 360,
+        "seconds": 120,
+        "render": {
+          "median_s": 4.856819082982838,
+          "samples_s": [
+            4.827048958046362,
+            4.856819082982838,
+            4.857206916960422
+          ]
+        },
+        "render_speed": 24.707529341673858,
+        "output": {
+          "bytes": 2981739,
+          "mb": 2.981739,
+          "seconds": 120.0,
+          "mbps": 0.1987826,
+          "width": 640,
+          "height": 360,
+          "fps": "30/1",
+          "frames": 3600,
+          "has_audio": true
+        },
+        "ok": true,
+        "isolates": "flat-colour source: the encoder's floor for this canvas"
+      },
+      {
+        "cell": "540p@5s",
+        "kind": "flat",
+        "width": 960,
+        "height": 540,
+        "seconds": 5,
+        "render": {
+          "median_s": 0.4876693750265986,
+          "samples_s": [
+            0.48675849998835474,
+            0.4876693750265986,
+            0.48938724998151883
+          ]
+        },
+        "render_speed": 10.252848048387884,
+        "output": {
+          "bytes": 129790,
+          "mb": 0.12979,
+          "seconds": 5.0,
+          "mbps": 0.207664,
+          "width": 960,
+          "height": 540,
+          "fps": "30/1",
+          "frames": 150,
+          "has_audio": true
+        },
+        "ok": true,
+        "isolates": "flat-colour source: the encoder's floor for this canvas"
+      },
+      {
+        "cell": "540p@30s",
+        "kind": "flat",
+        "width": 960,
+        "height": 540,
+        "seconds": 30,
+        "render": {
+          "median_s": 1.4381511670071632,
+          "samples_s": [
+            1.4337083750288002,
+            1.4381511670071632,
+            1.4422220829874277
+          ]
+        },
+        "render_speed": 20.860115882276077,
+        "output": {
+          "bytes": 757683,
+          "mb": 0.757683,
+          "seconds": 30.0,
+          "mbps": 0.2020488,
+          "width": 960,
+          "height": 540,
+          "fps": "30/1",
+          "frames": 900,
+          "has_audio": true
+        },
+        "ok": true,
+        "isolates": "flat-colour source: the encoder's floor for this canvas"
+      },
+      {
+        "cell": "540p@120s",
+        "kind": "flat",
+        "width": 960,
+        "height": 540,
+        "seconds": 120,
+        "render": {
+          "median_s": 4.9081429580110125,
+          "samples_s": [
+            4.9081429580110125,
+            4.891747416986618,
+            4.920617625000887
+          ]
+        },
+        "render_speed": 24.449165606339445,
+        "output": {
+          "bytes": 3010578,
+          "mb": 3.010578,
+          "seconds": 120.0,
+          "mbps": 0.2007052,
+          "width": 960,
+          "height": 540,
+          "fps": "30/1",
+          "frames": 3600,
+          "has_audio": true
+        },
+        "ok": true,
+        "isolates": "flat-colour source: the encoder's floor for this canvas"
+      },
+      {
+        "cell": "1080p@5s",
+        "kind": "flat",
+        "width": 1920,
+        "height": 1080,
+        "seconds": 5,
+        "render": {
+          "median_s": 0.7445167090045288,
+          "samples_s": [
+            0.7124636659864336,
+            0.7491856669657864,
+            0.7445167090045288
+          ]
+        },
+        "render_speed": 6.715765998973148,
+        "output": {
+          "bytes": 136071,
+          "mb": 0.136071,
+          "seconds": 5.0,
+          "mbps": 0.2177136,
+          "width": 1920,
+          "height": 1080,
+          "fps": "30/1",
+          "frames": 150,
+          "has_audio": true
+        },
+        "ok": true,
+        "isolates": "flat-colour source: the encoder's floor for this canvas"
+      },
+      {
+        "cell": "1080p@30s",
+        "kind": "flat",
+        "width": 1920,
+        "height": 1080,
+        "seconds": 30,
+        "render": {
+          "median_s": 2.5636126659810543,
+          "samples_s": [
+            2.5636126659810543,
+            2.401476332976017,
+            2.5980974580161273
+          ]
+        },
+        "render_speed": 11.702235832307167,
+        "output": {
+          "bytes": 797862,
+          "mb": 0.797862,
+          "seconds": 30.0,
+          "mbps": 0.21276319999999999,
+          "width": 1920,
+          "height": 1080,
+          "fps": "30/1",
+          "frames": 900,
+          "has_audio": true
+        },
+        "ok": true,
+        "isolates": "flat-colour source: the encoder's floor for this canvas"
+      },
+      {
+        "cell": "1080p@120s",
+        "kind": "flat",
+        "width": 1920,
+        "height": 1080,
+        "seconds": 120,
+        "render": {
+          "median_s": 9.148560417001136,
+          "samples_s": [
+            8.960391417029314,
+            9.148560417001136,
+            9.232584417040925
+          ]
+        },
+        "render_speed": 13.116817786654083,
+        "output": {
+          "bytes": 3172955,
+          "mb": 3.172955,
+          "seconds": 120.0,
+          "mbps": 0.21153033333333332,
+          "width": 1920,
+          "height": 1080,
+          "fps": "30/1",
+          "frames": 3600,
+          "has_audio": true
+        },
+        "ok": true,
+        "isolates": "flat-colour source: the encoder's floor for this canvas"
+      },
+      {
+        "cell": "360p@120s",
+        "kind": "cut",
+        "width": 640,
+        "height": 360,
+        "seconds": 120,
+        "render": {
+          "median_s": 5.723470583034214,
+          "samples_s": [
+            5.723470583034214,
+            5.740409624995664,
+            5.7181387090240605
+          ]
+        },
+        "render_speed": 20.9662997754736,
+        "output": {
+          "bytes": 17305549,
+          "mb": 17.305549,
+          "seconds": 120.133333,
+          "mbps": 1.1524228000899635,
+          "width": 640,
+          "height": 360,
+          "fps": "30/1",
+          "frames": 3604,
+          "has_audio": true
+        },
+        "ok": true,
+        "isolates": "three clips: one filter branch per clip, same pixels"
+      },
+      {
+        "cell": "360p@120s",
+        "kind": "proxy",
+        "width": 640,
+        "height": 360,
+        "seconds": 120,
+        "render": {
+          "median_s": 4.879634874989279,
+          "samples_s": [
+            4.879634874989279,
+            4.916213958000299,
+            4.869194165978115
+          ]
+        },
+        "render_speed": 24.592003925347726,
+        "output": {
+          "bytes": 8623664,
+          "mb": 8.623664,
+          "seconds": 120.0,
+          "mbps": 0.5749109333333333,
+          "width": 640,
+          "height": 360,
+          "fps": "30/1",
+          "frames": 3600,
+          "has_audio": true
+        },
+        "ok": true,
+        "isolates": "the preview snapshot (veryfast / CRF 28 / 360p)"
+      },
+      {
+        "cell": "540p@120s",
+        "kind": "cut",
+        "width": 960,
+        "height": 540,
+        "seconds": 120,
+        "render": {
+          "median_s": 8.961003458010964,
+          "samples_s": [
+            8.905125875025988,
+            8.961003458010964,
+            9.127696083975025
+          ]
+        },
+        "render_speed": 13.391357403474977,
+        "output": {
+          "bytes": 31791718,
+          "mb": 31.791718,
+          "seconds": 120.133333,
+          "mbps": 2.1170955441650823,
+          "width": 960,
+          "height": 540,
+          "fps": "30/1",
+          "frames": 3604,
+          "has_audio": true
+        },
+        "ok": true,
+        "isolates": "three clips: one filter branch per clip, same pixels"
+      },
+      {
+        "cell": "540p@120s",
+        "kind": "proxy",
+        "width": 640,
+        "height": 360,
+        "seconds": 120,
+        "render": {
+          "median_s": 5.1537282500066794,
+          "samples_s": [
+            5.172716207976919,
+            5.1537282500066794,
+            5.136655542009976
+          ]
+        },
+        "render_speed": 23.284114757087643,
+        "output": {
+          "bytes": 7227234,
+          "mb": 7.227234,
+          "seconds": 120.0,
+          "mbps": 0.4818156,
+          "width": 640,
+          "height": 360,
+          "fps": "30/1",
+          "frames": 3600,
+          "has_audio": true
+        },
+        "ok": true,
+        "isolates": "the preview snapshot (veryfast / CRF 28 / 360p)"
+      },
+      {
+        "cell": "1080p@120s",
+        "kind": "cut",
+        "width": 1920,
+        "height": 1080,
+        "seconds": 120,
+        "render": {
+          "median_s": 29.74731937504839,
+          "samples_s": [
+            29.299549166986253,
+            29.74731937504839,
+            29.857921749993693
+          ]
+        },
+        "render_speed": 4.033976927032095,
+        "output": {
+          "bytes": 118791827,
+          "mb": 118.791827,
+          "seconds": 120.133333,
+          "mbps": 7.9106655269441335,
+          "width": 1920,
+          "height": 1080,
+          "fps": "30/1",
+          "frames": 3604,
+          "has_audio": true
+        },
+        "ok": true,
+        "isolates": "three clips: one filter branch per clip, same pixels"
+      },
+      {
+        "cell": "1080p@120s",
+        "kind": "proxy",
+        "width": 640,
+        "height": 360,
+        "seconds": 120,
+        "render": {
+          "median_s": 6.089335167023819,
+          "samples_s": [
+            6.243730207963381,
+            6.051893416966777,
+            6.089335167023819
+          ]
+        },
+        "render_speed": 19.706584825523795,
+        "output": {
+          "bytes": 9109856,
+          "mb": 9.109856,
+          "seconds": 120.0,
+          "mbps": 0.6073237333333333,
+          "width": 640,
+          "height": 360,
+          "fps": "30/1",
+          "frames": 3600,
+          "has_audio": true
+        },
+        "ok": true,
+        "isolates": "the preview snapshot (veryfast / CRF 28 / 360p)"
+      }
+    ],
+    "floor": {
+      "new": {
+        "median_s": 0.26856145897181705,
+        "samples_s": [
+          0.26856145897181705,
+          0.2676073749898933,
+          0.2729098749696277
+        ]
+      },
+      "index": {
+        "median_s": 3.5881101670092903,
+        "samples_s": [
+          3.592228333989624,
+          3.5846809999784455,
+          3.5881101670092903
+        ]
+      },
+      "render": {
+        "median_s": 0.6509534170036204,
+        "samples_s": [
+          0.6554056250024587,
+          0.6477329580229707,
+          0.6509534170036204
+        ]
+      },
+      "counts": {
+        "words": 6,
+        "shots": 1,
+        "silences": 0,
+        "beats": 3,
+        "sentences": 1,
+        "db_mb": 0.135168
+      },
+      "output": {
+        "bytes": 954023,
+        "mb": 0.954023,
+        "seconds": 1.0,
+        "mbps": 7.632184,
+        "width": 1920,
+        "height": 1080,
+        "fps": "30/1",
+        "frames": 30,
+        "has_audio": true
+      },
+      "error": "",
+      "cell": "1080p@1s",
+      "kind": "floor",
+      "ok": true
+    },
+    "load": [
+      {
+        "pass": 1,
+        "before": [
+          8.96630859375,
+          6.748046875,
+          7.01025390625
+        ],
+        "after": [
+          12.2724609375,
+          8.69091796875,
+          7.69921875
+        ]
+      },
+      {
+        "pass": 2,
+        "before": [
+          12.2724609375,
+          8.69091796875,
+          7.69921875
+        ],
+        "after": [
+          12.9482421875,
+          9.8642578125,
+          8.38671875
+        ]
+      },
+      {
+        "pass": 3,
+        "before": [
+          12.9482421875,
+          9.8642578125,
+          8.38671875
+        ],
+        "after": [
+          11.25830078125,
+          9.86279296875,
+          8.708984375
+        ]
+      }
+    ],
+    "force_probe": {
+      "first_index_s": 3.656933124992065,
+      "force_ok": false,
+      "force_exit": 1,
+      "force_s": 3.62475729099242,
+      "force_error": "sqlite3.IntegrityError: UNIQUE constraint failed: media.id",
+      "force_traceback": "    )\n    ^\nsqlite3.IntegrityError: UNIQUE constraint failed: media.id"
+    }
+  }
+}

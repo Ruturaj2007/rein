@@ -63,9 +63,24 @@ finding is bad news, that is the deliverable.
       ships the same package data. 548 s wall clock. Two findings filed, not
       fixed: queue 36 (a busy `--port` is a traceback) and 37 (classifiers stop
       at 3.13 while 3.14 is measured working).
-- [ ] **H5. Benchmark grid.** Index and render wall-clock at 360p/540p/1080p ×
+- [x] **H5. Benchmark grid.** Index and render wall-clock at 360p/540p/1080p ×
       5 s/30 s/120 s of synthetic footage, plus the output size. One table, committed
       under `docs/`. Numbers a stranger can compare against their own footage.
+      **Done 2026-11-30:** `scripts/benchmark-grid.py` + `docs/benchmark-grid.md`
+      (+ the machine-readable `docs/benchmark-grid.json`; `--from-json` rebuilds the
+      report without re-measuring). 9 cells × 3 interleaved passes through the real
+      CLI verbs, medians with min–max spread, plus 15 bracket renders (flat source,
+      3-clip cut, preview proxy at each 120 s cell) and a 1 s fixed-cost cell.
+      1080p/120 s: index **33.8 s** (3.6× real time, 434 words), render **29.1 s**
+      (4.1×, 118.7 MB); 360p/120 s render 5.58 s (21.5×). Index is duration-bound
+      (25.1/26.3/33.8 s at one duration), render is pixel-bound (8.8× → 4.1× across
+      the grid); a 3-clip cut costs +2–3 %; the preview proxy on 1080p/120 s is
+      6.1 s; the 1 s floor is 3.6 s index / 0.65 s render. 893 s wall clock, and the
+      load average is measured and printed (9.0 before, peak 12.9 on 10 cores) because
+      the Mac was not idle — passes exist to spread that drift. Two harness traps
+      worth knowing: `rein index --force` cannot be used to repeat an index run
+      (queue 41), and a 440 Hz tone costs the AAC encoder 5.3 s per 120 s against
+      1.0 s for speech, so the flat bracket keeps the spoken audio.
 - [ ] **H6. Error-hint sweep.** Enumerate every refusal the codebase can produce
       (validator codes, `OpError`, `CreateError`, `GraphicError`, agent errors) and
       assert each has a hint that names an action, not a restatement. Gaps become
@@ -112,3 +127,14 @@ One dated line per run: step, the artefact, the numbers that mattered.
   Clean install 10 s base / 37 s with the extra / 250–272 MB; the sdist ships the same
   package data as the wheel. 548 s wall clock. Filed queue 36 (`preview --port` on a
   busy port is a traceback) and 37 (classifiers stop at 3.13; 3.14 measured working).
+- 2026-11-30 15:00 — **H5** — `scripts/benchmark-grid.py` + `docs/benchmark-grid.md`
+  (+ `docs/benchmark-grid.json`): 9 cells (360p/540p/1080p × 5/30/120 s) × 3
+  interleaved passes through the real CLI, medians with min–max spread, 15 bracket
+  renders and a 1 s floor cell. 1080p/120 s: index **33.8 s** (3.6× real time,
+  434 words), render **29.1 s** (4.1×, 118.7 MB); 360p/120 s render 5.58 s (21.5×);
+  index is duration-bound (25.1/26.3/33.8 s), render is pixel-bound (8.8×→4.1×); a
+  3-clip cut costs +2–3 %; proxy snapshot 6.09 s; floor 3.59 s index / 0.65 s render.
+  893 s wall clock, load average 9.0 → peak 12.9 on 10 cores (measured and disclosed).
+  Finding, filed as **queue 41**: `rein index --force` — and any re-index of changed
+  media — dies on `sqlite3.IntegrityError: UNIQUE constraint failed: media.id`, so no
+  index can ever be refreshed; the grid repeats an index by clearing `.rein/` instead.

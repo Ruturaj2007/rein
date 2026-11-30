@@ -268,6 +268,30 @@ Folded into the tracks that own the artefact: old item 8
       in `docs/release.md` Part 3 fails the job instead of publishing history as
       notes.
 
+- [ ] **41. Re-indexing a take is impossible: any index refresh dies on a UNIQUE
+      constraint.** `_write_media` (`src/rein/indexer.py:800`) calls
+      `_delete_media_rows`, whose table list (`_MEDIA_TABLES`, line 134) covers
+      words/sentences/shots/silences/chapters/beats/beat_grid but **not** `media`,
+      so the `INSERT INTO media(...)` at line 817 collides with the row the
+      previous index left behind. The wholesale cleanup path deletes that row
+      explicitly (line 368); the per-media path never does. Both refresh shapes
+      are dead: `rein index --force`, and a plain `rein index` after the media
+      file's sha256 changed (the incremental path the docs advertise: "a media
+      file is re-indexed only when its sha256 changes", `docs/index.md`). Evidence
+      (2026-11-30, H5): `rein new /tmp/cal2 --media src20.mp4 --size 1920x1080`
+      then `rein index /tmp/cal2/project.json` → exit 0, 5.4 s; then
+      `rein index /tmp/cal2/project.json --force` → exit 1, traceback ending
+      `sqlite3.IntegrityError: UNIQUE constraint failed: media.id`; and copying a
+      different 21 s file over `assets/src20.mp4` then `rein index` (no flag)
+      gives the same exit 1 and the same traceback. The skip path
+      (`row["sha256"] == digest and not force`) is why the suite and ordinary
+      first-index runs stay green. `scripts/benchmark-grid.py` measures the
+      `--force` shape as its re-index probe and reports "Broken". Acceptance:
+      `_delete_media_rows` clears the `media` row too (or the insert becomes
+      `INSERT OR REPLACE`), a test indexes one project twice and asserts the
+      second run exits 0 with the same word count, and the benchmark's probe
+      reports "works". Repair track; measured, not fixed, by H5.
+
 - [HOLD] **10. Persist refused edits, not only landed ones.** The validator's
       refusals die in the caller: `.rein/ops.jsonl` records what landed and what
       was undone, so a refused proposal leaves no trace anywhere. rein's claim is
@@ -792,6 +816,14 @@ Newest first. One line per run: date — item — what landed — verification.
   `docs/install-matrix.md` + `docs/install-matrix.json`; 4 interpreters ×
   {wheel, sdist} × {base, `[index]`} = **16/16 green**, 3/3 mutant wheels caught
   by the columns they were built to break; queue 36 and 37 filed.
+- 2026-11-30 — H5 — benchmark grid: `scripts/benchmark-grid.py` +
+  `docs/benchmark-grid.md` + `docs/benchmark-grid.json`; 9 cells × 3 interleaved
+  passes + 15 bracket renders + a 1 s floor cell, all green. 1080p/120 s indexes
+  in 33.8 s and renders in 29.1 s (4.1× real time, 118.7 MB); index is
+  duration-bound, render is pixel-bound; a 3-clip cut costs +2–3 %; the preview
+  proxy on a 1080p/120 s project is 6.1 s. 893 s wall clock, load 9.0 → 12.9 on
+  10 cores. Filed **queue 41**: `rein index --force` (and any re-index of changed
+  media) dies on `UNIQUE constraint failed: media.id`.
 - 2026-11-27 — item 1 — preview POST routes now require a loopback `Host`
   (`127.0.0.1`, `localhost`, `[::1]`, any port) before `_cross_origin` looks at
   `Origin`, closing the DNS-rebinding edit hole; 20 new tests (7 marginal, 10
