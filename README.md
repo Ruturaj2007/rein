@@ -54,7 +54,7 @@ rein index film/project.json
 rein preview film/project.json     # the editor on localhost, agent beside it
 ```
 
-Design and honest limits: [`docs/design.md`](docs/design.md). Three worked edits,
-with runtimes: [`docs/quickstart.md`](docs/quickstart.md). Every refusal code and
-its fix: [`docs/troubleshooting.md`](docs/troubleshooting.md). Format and ops:
-[`docs/protocol.md`](docs/protocol.md); an agent's contract: `rein manual`.
+What it is not, and the honest limits: [`docs/not.md`](docs/not.md). Design:
+[`docs/design.md`](docs/design.md). Worked edits: [`docs/quickstart.md`](docs/quickstart.md).
+Every refusal code and its fix: [`docs/troubleshooting.md`](docs/troubleshooting.md).
+Format and ops: [`docs/protocol.md`](docs/protocol.md); an agent's contract: `rein manual`.

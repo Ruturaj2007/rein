@@ -66,10 +66,19 @@ the *prose around them* and links to those, never re-states them.
       commit: `--read-only` omits the edit tools, so a client sees `-32602
       unknown tool`, not the `READ_ONLY` code. A traceback found while writing
       the anchor paragraph is filed as queue 39.
-- [ ] **D5. "What rein is not."** Four short paragraphs: not a NLE, not
+- [x] **D5. "What rein is not."** Four short paragraphs: not a NLE, not
       text-to-video, not a Descript replacement, not a hosted service. Names the
       honest limits (no motion in the EDL, no loudness normalisation, no Windows
       app) so nobody installs it expecting the thing it does not do.
+      **Closed 2026-11-30:** `docs/not.md`, linked from the README's closing
+      paragraph (still 60 lines) and from `design.md`'s known gaps. Every claim
+      is a run: `rein --help`, `rein render --help` and `rein place --help` exit
+      0 with no grade/mask/keyframe/loudness verb; a 4 s sine at `volume=0.02`
+      renders to `-55.8 LUFS` and `look --file` says `MIX_QUIET`, so the mix is
+      not normalised; `rein preview --no-browser --port 8905` shows
+      `TCP 127.0.0.1:8905 (LISTEN)`, never `0.0.0.0`; only `agent.py` makes an
+      outbound request. The Windows claim comes from `tauri.conf.json`
+      (`app`, `dmg`) and the CI matrix (Linux, macOS), not from a build.
 - [ ] **D6. The five-minute tour of the editor.** What the start screen, timeline,
       inspector and activity panel are for, with one screenshot each from the served
       app — the ability the wheel actually ships, and the one no document explains.
@@ -159,3 +168,16 @@ MCP, so the example calls `rein render` and the page says why. Two corrections:
 (`rein validate` on both `clip:take.end` and `clip:nope.end`) and is filed as
 queue 39. Suite green: 438 passed, 1 skipped, also under
 `env -u REIN_API_KEY -u TOKENHARBOR_API_KEY`. README still 60 lines.
+
+2026-11-30 D5 — `docs/not.md`, four "not this" paragraphs and three limits, each
+claim backed by a run: `rein --help` (22 verbs, none for grade/mask/keyframe),
+`rein render --help` (`-o`, `--proxy`, `--captions` only), `rein place --help`
+(x/y/scale/opacity, nothing animated), `rein agent --help`; a 4 s 960×540
+testsrc2+sine file with `volume=0.02` built by ffmpeg, then `rein new`, `rein
+render`, `rein look --file` → `-55.8 LUFS`, `[WARN MIX_QUIET]`, `OK (1 warning)`,
+exit 0; `rein preview /tmp/d5/film/project.json --no-browser --port 8905` with
+`curl -s localhost:8905/api/state` (`ok: true`) and `lsof -nP -iTCP:8905` →
+`TCP 127.0.0.1:8905 (LISTEN)`. The Windows claim is read off `tauri.conf.json`
+(`targets: app, dmg`) and the CI matrix (ubuntu 3.11–3.13, macos 3.13) — no
+Windows build was attempted. README's closing paragraph now points here and is
+still 60 lines. Suite green both ways: 438 passed, 1 skipped.
