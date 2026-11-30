@@ -96,7 +96,7 @@ ffprobe -v error -show_entries format=duration -show_entries stream=width,height
 
 The report must be run with `.venv/bin/python`: it shells out to
 `sys.executable`, so a system `python3` reports the index step as a missing
-`[index]` extra that the venv actually has (queue 39).
+`[index]` extra that the venv actually has (queue 42).
 
 ## The numbers
 
