@@ -79,9 +79,17 @@ the *prose around them* and links to those, never re-states them.
       `TCP 127.0.0.1:8905 (LISTEN)`, never `0.0.0.0`; only `agent.py` makes an
       outbound request. The Windows claim comes from `tauri.conf.json`
       (`app`, `dmg`) and the CI matrix (Linux, macOS), not from a build.
-- [ ] **D6. The five-minute tour of the editor.** What the start screen, timeline,
+- [x] **D6. The five-minute tour of the editor.** What the start screen, timeline,
       inspector and activity panel are for, with one screenshot each from the served
       app — the ability the wheel actually ships, and the one no document explains.
+      **Closed 2026-12-01:** `docs/editor-tour.md`, linked from the README's closing
+      paragraph (still 60 lines). One screen per surface plus the assembled editor:
+      `docs/tour-start.png`, `docs/tour-timeline.png`, `docs/tour-inspector.png`,
+      `docs/tour-activity.png`, `docs/tour-editor.png`, all captured from
+      `rein preview` over `agent-browser` at 1440×1200 (2×), not mocked or cropped
+      from a design. The page's three commands were run in order on three synthetic
+      takes; the four screenshots come from that 16.4 s project with one title and
+      two transitions. See the Log for the runs and a usage defect filed as queue 47.
 
 ## Log
 
@@ -181,3 +189,27 @@ exit 0; `rein preview /tmp/d5/film/project.json --no-browser --port 8905` with
 (`targets: app, dmg`) and the CI matrix (ubuntu 3.11–3.13, macos 3.13) — no
 Windows build was attempted. README's closing paragraph now points here and is
 still 60 lines. Suite green both ways: 438 passed, 1 skipped.
+
+2026-12-01 D6 — `docs/editor-tour.md`, five screenshots from the served editor:
+`docs/tour-start.png`, `tour-editor.png`, `tour-timeline.png`, `tour-inspector.png`,
+`tour-activity.png`. Footage: three 1280×720@30 testsrc2 takes (6/5/7 s, sine
+audio), `rein new tour --media take-a.mp4 take-b.mp4 take-c.mp4 --size 1280x720`
+(16.4 s after trims), `rein graphic tour/project.json --composition title
+--props '{"text":"The five-minute tour","subtitle":"rein editor"}' --at 1s
+--duration 4 --fade-in 0.4 --fade-out 0.4`, and two `rein transition` runs
+(0.6 s dissolve on `take-b`, 0.6 s wipe on `take-c`) after a `trim_clip` batch on
+both heads and the first tail — untrimmed clips refused `TRANSITION_NO_HANDLE`
+on each side, which is the op working. Servers: `rein preview tour/project.json
+--no-browser --port 8906` (proxy `ready` after ~20 s of polling
+`curl -s localhost:8906/api/state`) and `rein preview --no-browser --port 8907`
+with `HOME` on an empty directory so the start screen showed no recents (without
+it the pytest tmp projects from the suite are listed — the known recents bug).
+Screenshots were driven with `agent-browser open http://localhost:8906`,
+`set viewport 1440 1200 2`, `click ".lane .clip:nth-child(2)"` and the History
+tab; panel shots are element captures whose `scrollHeight` equals
+`clientHeight` (no hidden scroll), and the images were read back with the local
+vision model against the same DOM snapshot. Every command printed in the page
+was run in that order; the only extra page claim is that `--no-browser` may be
+dropped, which is `preview.py`'s own flag. `rein graphic --list` without a
+project exits 2 demanding one, filed as queue 47. Suite green both ways:
+441 passed, 1 skipped. README still 60 lines; no code changed.

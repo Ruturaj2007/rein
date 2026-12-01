@@ -375,6 +375,16 @@ Folded into the tracks that own the artefact: old item 8
       create refusals carry an action. Acceptance: both name the next step
       (check the path / list the files to import), asserted by code.
 
+- [ ] **47. `rein graphic --list` refuses without a project, although its help
+      text does not ask for one.** Evidence (2026-12-01, D6):
+      `rein graphic --list` prints `usage: rein graphic ... project` and
+      `rein graphic: error: the following arguments are required: project`
+      (exit 2); the same command with a project path lists `title` and
+      `lower-third`. A stranger asking what compositions exist before they have
+      a project cannot use the documented flag. Acceptance: `--list` prints the
+      built-in compositions with no project, the project stays required for an
+      add, and a test covers both.
+
 - [HOLD] **10. Persist refused edits, not only landed ones.** The validator's
       refusals die in the caller: `.rein/ops.jsonl` records what landed and what
       was undone, so a refused proposal leaves no trace anywhere. rein's claim is
