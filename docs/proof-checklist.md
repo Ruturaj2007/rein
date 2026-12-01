@@ -72,16 +72,55 @@ you can point at, not a message), tick it, and log it.
       255): the `life` pattern is dark, not missing. Page + a 1400px sheet copy
       (`docs/demo-contact-sheet.jpg`, 155,559 B) committed; the 17.9 MB capture
       stays in `~/.cache/rein-demo/`. Findings filed as queue 42.
-- [ ] **P5. The first-five-minutes path.** From `pip install` (or a local wheel)
+- [x] **P5. The first-five-minutes path.** From `pip install` (or a local wheel)
       to a rendered cut, written as commands that were actually run in order,
       with every friction point named where it occurs. This is the document that
       decides whether a stranger converts.
+      **2026-12-02:** the page is `docs/first-five-minutes.md`, the executable
+      copy is `scripts/first-five-minutes.sh`. Both walk the same path from a
+      wheel built at `v0.13.1` into a throwaway venv: build 1.71 s → venv+install
+      6.20 s (9 packages, no compiler) → synthetic take 0.52 s → `rein doctor`
+      0.46 s → `rein demo` 1.04 s (412,658 B, 640x360/150f) → `rein new` 0.28 s →
+      `rein render` 0.82 s (2.0 MB) → `rein look --file` 0.80 s. **11.83 s total,
+      10.12 s from `pip install`**; the render is 0.82 s for 8.000 s of 960x540
+      (≈9.8× real time), `look` scans 240 frames and says `OK`; probe reads
+      960x540 / 240 frames / aac / −21.8 LUFS / −19.5 dBTP. Seven frictions named
+      with the exact line each prints (Python 3.11+, `rein` not on PATH, the wheel
+      has **no graphics lane** so `rein graphic` is accepted and `rein render`
+      refuses, whisper is an extra, the demo's own output trips
+      `BLACK_SPAN`+`FROZEN_SPAN`, the demo writes `rein-demo/` in cwd, node/chrome
+      needed only for the app). The script's gate is proved: a copy asserting
+      1280x720 exits 1 with `picture is 960x540, expected 960x540`. New finding
+      filed as queue 49 (`rein doctor`'s summary calls whisper "needed to index or
+      render" while its own row says optional, and render works without it —
+      proved by this run). Suite 441 passed, 1 skipped.
 - [ ] **P6. Baseline cost numbers.** Index time per minute of footage, render
       time per minute of output, on a known synthetic project, recorded in
       `docs/index.md` or the report script's output. A long-footage claim without
       a baseline cannot be called fast or slow.
 
 ## Log
+
+2026-12-02 P5 — `docs/first-five-minutes.md` + `scripts/first-five-minutes.sh`:
+the install-to-cut path as commands that were run, and as a script that re-runs
+them and fails on a wrong result. From a wheel built at `v0.13.1` into a fresh
+venv made from the project's interpreter: build **1.71 s**, venv + pip install
+**6.20 s / 9 packages / no compiler**, synthetic 8 s take 0.52 s, `rein doctor`
+0.46 s, `rein demo` **1.04 s → 412,658 B** (640x360, 150 frames), `rein new`
+0.28 s, `rein render` **0.82 s** (2.0 MB), `rein look --file` **0.80 s → OK**.
+**11.83 s measured in total, 10.12 s from `pip install`**; the render is 0.82 s
+for 8.000 s of 960x540 (≈9.8×), probed at 960x540 / 240 frames / aac / −21.8 LUFS
+/ −19.5 dBTP. Seven frictions are named with the line each prints: 3.11+ required
+(`/usr/bin/python3` is 3.9.6 → `requires a different Python`), `rein` not on PATH,
+a wheel has **no graphics lane** (`rein graphic` accepted, `rein render` refuses
+`this install has no graphics lane`), whisper is the `[index]` extra, `rein demo`'s
+own output trips `BLACK_SPAN` 2.5–3.5 s + `FROZEN_SPAN` 3.533–5.0 s (queue 19),
+the demo writes `rein-demo/` in cwd, and node/chrome are app-only. The gate fires:
+a copied script asserting 1280x720 exits 1 with `picture is 960x540, expected
+960x540`. Artefacts live at `~/.cache/rein-5min/` (`film/out.mp4`,
+`rein-demo/out.mp4`) and survive the run. Filed queue 49: `rein doctor`'s summary
+says whisper is "needed to index or render" while its own row calls it optional —
+render is proved to work without it. Suite 441 passed, 1 skipped.
 
 2026-11-30 P4 — `docs/demo.md`: the page that makes the capture a claim instead
 of a clip. Contents: an eleven-beat table where each beat names the assertion

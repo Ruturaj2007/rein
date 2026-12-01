@@ -400,6 +400,22 @@ Folded into the tracks that own the artefact: old item 8
       least its R5 and R6 sections) and fails the build when the sdist is
       incomplete or the five places that name the version disagree.
 
+- [ ] **49. `rein doctor`'s summary contradicts its own whisper row.** The
+      whisper row reads `faster-whisper not installed (optional index extra)`,
+      but its kind is `core`, so the closing summary prints
+      `missing, and needed to index or render: whisper` — telling a stranger whose
+      only open line is whisper that **render** needs it. Render does not: a wheel
+      with no `faster_whisper` renders and passes `look --file`. Evidence
+      (2026-12-02, P5, wheel install via `scripts/first-five-minutes.sh`):
+      `rein doctor` prints `missing, and needed to index or render: whisper` while
+      the same output's row says it is the optional `index` extra; the same
+      install then runs `rein render` exit 0 → 960x540, 240 frames, aac,
+      `look --file` OK, and `rein index film/project.json` exits 1 with
+      `transcription needs the optional index extra: pip install
+      "rein-video[index]"`. Acceptance: the
+      summary names only genuinely render-blocking entries (whisper is not one),
+      and a test asserts `rein doctor` does not call whisper render-necessary.
+
 - [HOLD] **10. Persist refused edits, not only landed ones.** The validator's
       refusals die in the caller: `.rein/ops.jsonl` records what landed and what
       was undone, so a refused proposal leaves no trace anywhere. rein's claim is
