@@ -61,13 +61,6 @@ fix.
   caught it as `docs/demo.md: dead link -> demo-contact-sheet.jpg`. Every image
   pattern a shipped doc links is now included.
 
-- **A `clip:` anchor in a source bound was a traceback, not a refusal.** Only
-  `timeline_start` caught the resolver's internal "not resolved yet" signal, so
-  `source_in`/`source_out: "clip:<id>"` escaped as
-  `rein.resolver._Unresolved: take` out of `rein validate` (and as JSON-RPC
-  `-32603` over MCP) for both a self-reference and an unknown id. A source bound
-  that names a clip now waits for that clip and, if it never resolves, fails with
-  `UNRESOLVABLE_ANCHORS` naming the clip it points at and the forms that do work.
 - **Two preview servers on one project overwrote each other's proxy.** The proxy
   was one file per project (`.rein/preview/preview.mp4`), so a second
   `rein preview` — another port, another window, or a leftover server — rewrote

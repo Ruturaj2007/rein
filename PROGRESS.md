@@ -239,7 +239,21 @@ Folded into the tracks that own the artefact: old item 8
       this item 33→38: it collided with the D3 item, and D3's 33–35 is a
       contiguous range `docs/stranger-docs.md` cites.)
 
-- [x] **39. A `clip:` anchor in a source bound is a traceback, not a refusal.**
+- [ ] **39. A `clip:` anchor in a source bound is a traceback, not a refusal.**
+      **REOPENED 2026-12-02 by the verifier (commit `7864d11` reverted):** the fix
+      turned the traceback into a silently wrong number. A `clip:<id>.end` source
+      bound is a *timeline* frame, but `resolve_anchor` uses it as a *source*
+      frame. Probe: clip `c2` at `timeline_start: 0.5s` (timeline frames 5–15)
+      and `c1.source_out: clip:c2.end` resolves `c1.source_out = 15` — the
+      timeline position, not `c2`'s 10-frame source length. The surviving test
+      `test_clip_anchor_source_bound_waits_for_the_referenced_clip` asserts
+      `source_out == 10`, which equals `c2`'s timeline end only because `c2`
+      starts at `0s`, so no test separates timeline units from source units.
+      The revert also restores the `_Unresolved` traceback for the
+      self-reference and unknown-id cases. Acceptance: a `clip:` source bound
+      either refuses with a code, or maps the referenced clip's source
+      position; a test uses a non-zero `timeline_start` so the two units differ.
+      (Original item text follows.)
       `resolve()` only catches its own `_Unresolved` for `timeline_start`
       (`resolver.py:272`), so a `clip:<id>` used as `source_in`/`source_out`
       escapes `validate()` — `rein validate` prints a Python traceback ending
@@ -251,7 +265,8 @@ Folded into the tracks that own the artefact: old item 8
       too, a test covers both the self-reference and the unknown id, and
       `rein validate` reports the code instead of a traceback. (D4 did not hit
       it in the page: its example uses `media.end`.)
-      **Closed 2026-12-01:** the source-bound calls are wrapped like
+      **Closed 2026-12-01 — REVERTED 2026-12-02 (see the reopen note above):**
+      the source-bound calls were wrapped like
       `timeline_start` — a `clip:` anchor that has no position yet defers the
       clip to a later pass (so pass order no longer decides the outcome) and,
       if it never resolves, the existing end-of-loop check raises
@@ -415,6 +430,21 @@ Folded into the tracks that own the artefact: old item 8
       "rein-video[index]"`. Acceptance: the
       summary names only genuinely render-blocking entries (whisper is not one),
       and a test asserts `rein doctor` does not call whisper render-necessary.
+
+- [ ] **50. The README says the repository is private; it is public.** R9
+      (`4b47b94`) added "(and this repository is private)" to the install
+      section, README line 29. Evidence (2026-12-02, verifier):
+      `gh repo view Ruturaj2007/rein --json visibility` → `PUBLIC`. The Blocked
+      table's B1 row ("Make the repository public") is stale by the same
+      measure. Acceptance: the sentence matches visibility (drop the clause);
+      the owner updates B1.
+
+- [ ] **51. README is 64 lines; D1's budget is 60.** R10 (`58b41fd`) grew it
+      from 60 to 64 with the graphics-lane paragraph. D1 (`docs/stranger-docs.md`
+      line 13) says "60 lines maximum", and D6 had reflowed to exactly 60.
+      Evidence: `wc -l README.md` → 64 at HEAD, 60 at `edbf79e`. Acceptance:
+      `wc -l README.md` ≤ 60 (move the graphics-lane detail to `docs/`), or the
+      owner amends the D1 budget in writing.
 
 - [HOLD] **10. Persist refused edits, not only landed ones.** The validator's
       refusals die in the caller: `.rein/ops.jsonl` records what landed and what
@@ -696,6 +726,18 @@ Folded into the tracks that own the artefact: old item 8
 ## Verification
 
 Audit runs, newest first: cursor — what was checked, verdict plus evidence.
+
+- **2026-12-02 04:40 (verifier, night-shift audit) — cursor `947592d` → `d82a4e8`, 7 commits audited, 1 reverted, 2 defects filed.** Suite `441 passed, 1 skipped` on HEAD, also `env -u REIN_API_KEY -u TOKENHARBOR_API_KEY`; after the revert `438 passed, 1 skipped` (the 3 reverted tests are the only difference). `git status` before the audit: four untracked files (`docs/crash-behaviour.{md,json}`, `scripts/crash-behaviour.py`, `launcher/Cargo.lock`); the first three were moved to `~/Documents/Hermes/rein-plan/crash-behaviour/` (no writer identified in git; the JSON is stamped 2026-12-01 23:35, inside the window, and H7 is unticked), `launcher/Cargo.lock` is queue 18/29, left in place. No test was weakened in the window: the only removed lines in `tests/`, `scripts/`, `.github/` are the ones the same commits replace. Version `0.13.1` in all five places (`bump-version.py --check`), no tag created.
+  - `d82a4e8` P5 first-five-minutes — **kept**. Re-ran `scripts/first-five-minutes.sh` from a fresh wheel: exit 0, 12.05 s total, `film/out.mp4` probed 960x540 / 240 frames / h264 + aac, `look --file` OK, both frictions F3 and F4 re-checked. Queue 49 premise confirmed (`doctor` line 10 vs row 7).
+  - `58b41fd` R10 wheel demo/graphics — **kept, with defect** (queue 51). `verify-install.sh` exit 0 with all five R10 `ok` lines. The planted fault reproduced by hand: same render with `REIN_GRAPHICS_DIR` → exit 0, 442,925 B. But HEAD's README is 64 lines against D1's 60-line budget. The "survives publishing" wording is in `docs/release.md` in substance (line ~245), not the literal word.
+  - `4b47b94` R9 install block — **kept, with defect** (queue 50). `verify-install.sh` exit 0 (41 local links). The line this commit added, "this repository is private", is false: `gh repo view` → `PUBLIC`.
+  - `edbf79e` D6 editor tour — **kept**. The five PNGs are real images (559–112,764 distinct colours; the start screen is low-contrast, stddev ~10). Not re-shot. The "60 lines" it reflowed to was true at this commit; R10 broke it.
+  - `7156432` release-body guard — **kept**. Planted case (tag `v0.13.1`, heading renamed away): pre-fix step exits 0 and writes 15,154 B; HEAD exits 1 and writes 0 B, stderr names the section. `check-release-workflow.py` exit 0.
+  - `7864d11` clip anchor in a source bound — **REVERTED** (`git revert` conflicted in CHANGELOG.md and PROGRESS.md, so applied by hand as a staged revert of the code and test files, with the two docs hand-edited; commit says so). Reason: the fix resolves `source_out: "clip:c2.end"` to the referenced clip's *timeline* frame and uses it as a *source* frame with no refusal. Probe: `c2` at `timeline_start: 0.5s` → `c1.source_out = 15`. The surviving test asserts `source_out == 10` only because `c2` starts at `0s`. The protocol lists `clip:` as a timeline position and defines no source-bound meaning for it. Item 39 reopened with the acceptance.
+  - `4f10d6a` H6 hint audit — **kept**. Re-run after the revert: `ACTION 68 / WEAK 14 / MISSING 158`, `36/36` validator codes, `904` op refusals, matching `docs/error-hint-audit.md`. With `7864d11` applied the rerun read ACTION 67, which is why the revert was the right call on this evidence too.
+  - Gates re-run by the verifier: `verify-install.sh` (pre- and post-revert), `first-five-minutes.sh`, `check-release-workflow.py`, `error-hint-audit.py`, the full suite, and `rein new` → `render` → `look --file` on fresh 4 s synthetic footage (960x540, 120 frames, `OK`). Graphics lane: planted fault reproduced by hand.
+  - Build track: the window's only repair-track commit is `7864d11` (2026-12-01 00:17); it is reverted. Release and proof tracks: both kept, both artefacts re-checked. Hardening: H6 kept.
+  - CI still calls none of `verify-install.sh`, `check-sdist-links.py` or `bump-version.py --check` (queue 48, unchanged).
 
 - **2026-11-30 20:30 (verifier 2, second audit of the day) — cursor `da7bc4d` → `3d62d2f`, 13 commits audited, 0 reverted, 0 defects filed.** Suite `438 passed, 1 skipped` (53 s), and the same under `env -u TOKENHARBOR_API_KEY -u REIN_API_KEY`. Test changes in the window are additions only (`tests/test_bump_version.py` +67, `tests/test_preview.py` +38; no removed assert, no new skip/xfail — the one skip, `test_index.py:197`, is the pre-existing `REIN_INDEX_EVAL` gate). No version bump (pyproject untouched, tags still `v0.13.1`), `## The shift` table untouched. `git status` → `?? launcher/Cargo.lock` only (queue 29, known).
   - `fa38c30` numeric version sort — **kept, both directions re-run**: against `fa38c30^`'s script the planted `0.9.0` drift prints `next: ... bump-version.py 0.9.0`; HEAD's prints `0.13.1`. New test file, nothing removed.
