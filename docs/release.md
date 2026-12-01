@@ -241,6 +241,8 @@ Two things change once Part 4 prints `200`:
 - the README's install note loses its "not on PyPI yet" caveat (R9). The block
   itself already reads `pip install "rein-video[index]"`, `rein doctor`,
   `rein demo` — R9 proved the last two from a wheel, so only the sentence that
-  names the local-wheel substitution for line 1 is deleted;
+  names the local-wheel substitution for line 1 is deleted. The paragraph after
+  it about the graphics sidecar **stays**: it is a property of every wheel
+  install, not of the pre-PyPI workaround (R10);
 - `gh variable set PUBLISH_TO_PYPI` must stay `true`, or later tags silently
   produce a GitHub release with no PyPI upload.

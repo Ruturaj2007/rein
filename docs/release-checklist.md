@@ -93,9 +93,23 @@ human step becomes five minutes of clicking instead of an evening of yak-shaving
       `rein-demo/out.mp4` 640x360, 150 frames, h264 + aac, 5.000s; `rein look
       --file` → `OK (2 warnings)`. pip parsed `…whl[index]`, so the published
       block's extra works on the wheel path too.
-- [ ] **R10. `rein demo` works from the installed wheel**, not just the
+- [x] **R10. `rein demo` works from the installed wheel**, not just the
       checkout — the graphics sidecar is not in the wheel, so prove what a
       wheel install can and cannot do.
+      **Done 2026-12-02:** the boundary is now `scripts/verify-install.sh`'s
+      R10 section, run against the *built* wheel in a venv outside the checkout:
+      `rein demo` exits 0 and writes `rein-demo/out.mp4`, `rein look --file`
+      says `OK (2 warnings)`; `rein graphic --list` and `rein graphic
+      --composition title` work with no Node (listing and placing are pure
+      Python); `rein render` of that timeline exits 1 with `render failed: this
+      install has no graphics lane` plus the `REIN_GRAPHICS_DIR` hint, no
+      traceback, and no output file. The positive control for the refusal: the
+      same render with `REIN_GRAPHICS_DIR` pointing at the checkout's
+      `graphics/` exits 0 in 23 s and writes the picture — so the wheel's
+      failure is the missing sidecar, not a broken render path. The README's
+      Install section now says this before a user meets it, and
+      `docs/release.md` records that the paragraph survives publishing (it is a
+      property of every wheel install, not of the pre-PyPI workaround).
 - [ ] **R11. The next version number is applied in all five places.** Ask the
       owner for the number in the report; do not invent one. Then
       `python3 scripts/bump-version.py X.Y.Z`, `--check` passes, a freshly built
@@ -238,3 +252,20 @@ output that mattered.
   across 24 files`, `PASS`. The fact that it took an agent running the script by
   hand is queue 48. Suite 441 passed, 1 skipped. No tag, no push of a tag, no
   PyPI, no visibility change.
+- 2026-12-02 — **R10** — `bash scripts/verify-install.sh` → exit 0, its new R10
+  section runs from the wheel installed in a temp venv whose cwd is never the
+  checkout: `rein demo` → `rendered .../rein-demo/out.mp4` (412 kB), `rein look
+  --file` → `OK (2 warnings)`; `rein graphic --list` → `title  Title` (works
+  without Node), `rein graphic --composition title --props '{"text":"From the
+  wheel"}'` → `graphics/c3: title  0.000-3.000s`, then `rein render` → exit 1,
+  `render failed: this install has no graphics lane`, hint naming
+  `REIN_GRAPHICS_DIR` and where it looked
+  (`.../site-packages/python3.14/graphics`), no traceback, no file written.
+  Planted fault (the check must be able to fail): the same render with
+  `REIN_GRAPHICS_DIR=$HOME/Documents/Hermes/rein/graphics` exits 0 in 23 s and
+  writes `with-sidecar.mp4` — the wheel's refusal is the absent sidecar, not a
+  broken render path, and R10's `exit 1` assertion fires on a wheel that has
+  one. README's Install section names the boundary before a user hits it;
+  `docs/release.md` says that paragraph survives publishing. Suite 441 passed,
+  1 skipped, also under `env -u REIN_API_KEY -u TOKENHARBOR_API_KEY`. No tag,
+  no push of a tag, no PyPI, no visibility change.

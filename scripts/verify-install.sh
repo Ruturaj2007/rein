@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# R1-R3, R5 and R6 of docs/release-checklist.md in one command.
+# R1-R3, R5, R6 and R10 of docs/release-checklist.md in one command.
 #
 # Why this exists: the suite fakes media through probe_fn and never builds a
 # wheel, so "425 tests pass" has coexisted with a wheel nobody installed. This
@@ -15,7 +15,8 @@
 # Exit status: 0 only if the five places that name the version agree, the wheel
 # builds, twine accepts it, that wheel installs into a clean venv, the installed
 # command reports pyproject's version, `rein doctor` tells the truth from inside
-# the wheel, and the sdist carries every file its README and docs point at. Any
+# the wheel, the sdist carries every file its README and docs point at, and a
+# wheel install renders `rein demo` while refusing a graphic with a hint. Any
 # failure exits 1 at the failing command; nothing is skipped to make the run green.
 
 set -euo pipefail
@@ -128,4 +129,47 @@ UNPACKED=$(find "$SDIST_DIR" -maxdepth 1 -mindepth 1 -type d -print -quit)
 run "$PY" "$ROOT/scripts/check-sdist-links.py" "$UNPACKED"
 pass "every named file is present and every local link resolves"
 
-printf '\nverify-install: R1-R3, R5 and R6 green. A wheel built from %s installs and runs on a machine that never saw the source, the five places that name the version agree, and the sdist it also builds is complete.\n' "$ROOT"
+printf '\nR10 — what a wheel install can and cannot do\n'
+# The graphics lane is a Remotion (Node) project, so the wheel never ships it.
+# That is acceptable only if the boundary is a named refusal with a hint rather
+# than a traceback, and if the first thing a stranger runs still works. Proving
+# the negative matters here: a wheel where `graphic` half-works and `render`
+# dies mid-encode after a green `graphic` would strand a new user at step two.
+DEMO=$WORK/demo
+mkdir -p "$DEMO"
+cd "$DEMO"
+run "$VENV/bin/rein" demo
+DEMO_PROJECT=$DEMO/rein-demo/project.json
+DEMO_OUT=$DEMO/rein-demo/out.mp4
+[[ -s $DEMO_OUT ]] || fail "rein demo from the wheel wrote no picture at $DEMO_OUT"
+pass "rein demo rendered $(basename "$DEMO_OUT") on a machine with no checkout"
+run "$VENV/bin/rein" look "$DEMO_PROJECT" --file "$DEMO_OUT" > "$WORK/demo-look.txt" 2>&1
+grep -q '^OK' "$WORK/demo-look.txt" || fail "rein look --file did not report OK on the demo render"
+pass "rein look --file accepts the demo render from the wheel"
+
+# Listing and placing a graphic clip is pure Python, so it must work without
+# Node. If this ever needs the sidecar, the editor and the agent surface break
+# for every wheel user, not just the ones who wanted titles.
+run "$VENV/bin/rein" graphic "$DEMO_PROJECT" --list > "$WORK/graphic-list.txt"
+grep -q '^title' "$WORK/graphic-list.txt" || fail "rein graphic --list printed no compositions from the wheel"
+pass "rein graphic --list works without Node"
+run "$VENV/bin/rein" graphic "$DEMO_PROJECT" --composition title --props '{"text":"From the wheel"}' > "$WORK/graphic-add.txt"
+grep -q 'title' "$WORK/graphic-add.txt" || fail "rein graphic did not place a title clip"
+pass "rein graphic places a title clip on the timeline"
+
+# The refusal, not just any failure: exit 1, the message says the install has no
+# graphics lane, the hint names REIN_GRAPHICS_DIR, and no traceback escapes.
+graphic_status=0
+run "$VENV/bin/rein" render "$DEMO_PROJECT" -o "$DEMO/graphic.mp4" > "$WORK/graphic-render.txt" 2>&1 || graphic_status=$?
+[[ $graphic_status -eq 1 ]] || fail "render of a graphic exited $graphic_status, expected 1"
+if grep -q 'Traceback' "$WORK/graphic-render.txt"; then
+  fail "render of a graphic printed a traceback instead of a refusal"
+fi
+grep -q 'no graphics lane' "$WORK/graphic-render.txt" || fail "the graphic refusal does not say the install has no graphics lane"
+grep -q 'REIN_GRAPHICS_DIR' "$WORK/graphic-render.txt" || fail "the graphic refusal does not name REIN_GRAPHICS_DIR"
+if [[ -e $DEMO/graphic.mp4 ]]; then
+  fail "the refused render still wrote $DEMO/graphic.mp4"
+fi
+pass "a graphic render refuses with exit 1, a named cause and the REIN_GRAPHICS_DIR hint"
+
+printf '\nverify-install: R1-R3, R5, R6 and R10 green. A wheel built from %s installs and runs on a machine that never saw the source: `rein demo` renders and passes `look --file`, the graphics lane is absent by design and says so with the fix in its hint, the five places that name the version agree, and the sdist it also builds is complete.\n' "$ROOT"

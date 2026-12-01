@@ -19,7 +19,13 @@ rein demo                # synthetic clips, an edit and a render, no network
 ```
 
 `[index]` brings faster-whisper, which `rein index` and captions need; everything
-else works without it. **`rein-video` is not on PyPI yet** (and this repository is
+else works without it. One lane is deliberately not in the wheel: titles and lower
+thirds render through a Remotion sidecar, a Node project inside the repository.
+`rein graphic` records the clip and `rein render` then refuses with a hint — to
+render it, clone the repo, run `npm install` in its `graphics/` folder and set
+`REIN_GRAPHICS_DIR` to that folder (or install from the source).
+
+**`rein-video` is not on PyPI yet** (and this repository is
 private), so today line 1 is the built wheel — `python -m build && pip install
 dist/*.whl` (append `[index]` for the extra's dependencies) — and it becomes
 `pip install "rein-video[index]"` the day it publishes; [R9](docs/release-checklist.md)
