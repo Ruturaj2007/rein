@@ -39,6 +39,12 @@ fix.
 
 ### Changed
 
+- **The README's install block is the path that needs no checkout.** It leads
+  with `pip install "rein-video[index]"`, `rein doctor` and `rein demo`, and
+  names the one line that becomes the built wheel until `rein-video` is on PyPI;
+  the clone and editable install are a closing sentence for people developing
+  rein itself, not the first thing a stranger meets.
+
 - **`faster-whisper` is an optional `index` extra.** A plain `pip install
   rein-video` no longer pulls in CTranslate2 and a 460 MB model download for
   verbs that never transcribe; `pip install "rein-video[index]"` adds it. A base
@@ -47,6 +53,13 @@ fix.
   than an ImportError from deep inside the indexer.
 
 ### Fixed
+
+- **The sdist shipped docs that link an image it did not carry.** `MANIFEST.in`
+  included `docs/*.md`, `*.png` and `*.html` but not `*.jpg`, so
+  `docs/demo.md`'s `demo-contact-sheet.jpg` resolved in the checkout and was
+  missing from the archive a packager unpacks — `scripts/check-sdist-links.py`
+  caught it as `docs/demo.md: dead link -> demo-contact-sheet.jpg`. Every image
+  pattern a shipped doc links is now included.
 
 - **A `clip:` anchor in a source bound was a traceback, not a refusal.** Only
   `timeline_start` caught the resolver's internal "not resolved yet" signal, so

@@ -76,10 +76,23 @@ human step becomes five minutes of clicking instead of an evening of yak-shaving
       dispatch for it. Three planted faults were proved to fire. `npm run build`
       and `npx tauri build --bundles app` were also run by hand on this Mac. The
       record is `docs/release.md` § "What has already been run outside Actions".
-- [ ] **R9. The README's first command block works verbatim on a clean shell**
+- [x] **R9. The README's first command block works verbatim on a clean shell**
       with no checkout: `pip install rein-video`, `rein doctor`, one real verb.
       Until PyPI exists, prove the block with a local wheel path and say which
       line changes when it publishes.
+      **Done 2026-12-01:** the README's Install section now leads with the
+      no-checkout block — `pip install "rein-video[index]"`, `rein doctor`,
+      `rein demo` — and names the one line that changes until PyPI exists
+      (line 1 becomes the built wheel, `python -m build && pip install
+      dist/*.whl`); the clone/editable path moves to a closing sentence.
+      Proved from a wheel built into `/tmp/rein-dist-r9` and installed into
+      `/tmp/rein-install-check` with cwd `/tmp/rein-r9-shell`, never the
+      checkout: `rein --version` → `rein 0.13.1`; `rein doctor` exit 0 with
+      `sidecar  not shipped in the wheel` and `whisper  faster-whisper not
+      installed (optional index extra)`; `rein demo` exit 0 →
+      `rein-demo/out.mp4` 640x360, 150 frames, h264 + aac, 5.000s; `rein look
+      --file` → `OK (2 warnings)`. pip parsed `…whl[index]`, so the published
+      block's extra works on the wheel path too.
 - [ ] **R10. `rein demo` works from the installed wheel**, not just the
       checkout — the graphics sidecar is not in the wheel, so prove what a
       wheel install can and cannot do.
@@ -202,3 +215,26 @@ output that mattered.
   The record is `docs/release.md` § "What has already been run outside Actions".
   Suite 438 passed, 1 skipped. No tag, no push of a tag, no PyPI, no visibility
   change.
+- 2026-12-01 — **R9** — the README's Install section now leads with the
+  no-checkout block (`pip install "rein-video[index]"`, `rein doctor`,
+  `rein demo`); its one pre-publish line is named. Proved from the built wheel:
+  `.venv/bin/python -m build --outdir /tmp/rein-dist-r9` → `twine check
+  --strict` PASSED on the wheel and the sdist; `.venv/bin/python -m venv
+  /tmp/rein-install-check && /tmp/rein-install-check/bin/pip install
+  /tmp/rein-dist-r9/rein_video-0.13.1-py3-none-any.whl`; then from
+  `/tmp/rein-r9-shell` (cwd outside the checkout, checkout not on `sys.path`):
+  `rein --version` → `rein 0.13.1`, `rein doctor` exit 0 (`sidecar  not shipped
+  in the wheel`, `whisper  faster-whisper not installed (optional index
+  extra)`), `rein demo` exit 0 → `rein-demo/out.mp4` 640x360 / 150 frames /
+  h264 + aac / 5.000s, `rein look --file` → `OK (2 warnings)`. `pip install
+  "…whl[index]"` parsed, so the extra resolves on the wheel path. Only that
+  first line changes at publish: it becomes `pip install "rein-video[index]"`
+  and the local-wheel sentence is deleted. Pushing this needed a green
+  `verify-install.sh`, which was **red** for an unrelated reason: `docs/demo.md`
+  links `demo-contact-sheet.jpg` (P4, `bc48ea7`) but `MANIFEST.in` shipped only
+  `*.png`/`*.html`, so the sdist lacked the file its docs point at — R5's own
+  defect class, repeated when P4 added the first `*.jpg`. Added `recursive-include
+  docs *.jpg`; `bash scripts/verify-install.sh` → exit 0, `checked 41 local links
+  across 24 files`, `PASS`. The fact that it took an agent running the script by
+  hand is queue 48. Suite 441 passed, 1 skipped. No tag, no push of a tag, no
+  PyPI, no visibility change.

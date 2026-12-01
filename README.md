@@ -10,31 +10,29 @@ reversible edits, then renders the MP4 with FFmpeg.
 
 Python 3.11 or newer, and `ffmpeg`/`ffprobe` on `PATH`. macOS's own
 `/usr/bin/python3` is 3.9, and its old pip fails this install with a misleading
-"setup.py not found" — use a Homebrew or python.org interpreter. From a clone:
+"setup.py not found" — use a Homebrew or python.org interpreter:
 
 ```sh
-git clone https://github.com/Ruturaj2007/rein && cd rein
-python3 -m venv .venv && .venv/bin/pip install -e ".[index]"
-export PATH="$PWD/.venv/bin:$PATH"
+pip install "rein-video[index]"
 rein doctor              # each row is a tool, an optional piece, or a gap
+rein demo                # synthetic clips, an edit and a render, no network
 ```
 
 `[index]` brings faster-whisper, which `rein index` and captions need; everything
-else works without it. `rein-video` is not on PyPI yet and this repository is
-private, so two owner actions separate this block from `pip install
-"rein-video[index]"` (R9 in [`docs/release-checklist.md`](docs/release-checklist.md)).
+else works without it. **`rein-video` is not on PyPI yet** (and this repository is
+private), so today line 1 is the built wheel — `python -m build && pip install
+dist/*.whl` (append `[index]` for the extra's dependencies) — and it becomes
+`pip install "rein-video[index]"` the day it publishes; [R9](docs/release-checklist.md)
+proves the other two lines verbatim from that wheel.
+Developing rein itself is a different path: clone, then `python3 -m venv .venv &&
+.venv/bin/pip install -e ".[dev]"`.
 
 ## Cut something
 
-No footage, no model, no network — synthetic clips, an edit and a render, in
-about a second:
-
-```sh
-rein demo                # -> rein-demo/project.json and rein-demo/out.mp4
-```
-
-Your own files: the first cut is laid end to end, one undoable import per file,
-and the render is checked against the picture it wrote, not the exit code:
+`rein demo` above writes `rein-demo/project.json` and `rein-demo/out.mp4` —
+synthetic clips, an edit and a render, in about a second. Your own files: the
+first cut is laid end to end, one undoable import per file, and the render is
+checked against the picture it wrote, not the exit code:
 
 ```sh
 rein new film --media take-a.mp4 take-b.mp4 --size 1920x1080

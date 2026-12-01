@@ -385,6 +385,21 @@ Folded into the tracks that own the artefact: old item 8
       built-in compositions with no project, the project stays required for an
       add, and a test covers both.
 
+- [ ] **48. Nothing in CI runs the checks that keep a release honest.** R5's
+      `scripts/check-sdist-links.py` (via `scripts/verify-install.sh`) and R6's
+      `scripts/bump-version.py --check` exist to fail a broken release, but
+      neither workflow calls them — `grep -rn "verify-install\|check-sdist-links\|
+      bump-version.py --check" .github/workflows/` (2026-12-01) prints nothing —
+      so they only run when an agent remembers. Evidence (2026-12-01, R9):
+      `bash scripts/verify-install.sh` exited 1 on
+      `docs/demo.md: dead link -> demo-contact-sheet.jpg` — P4's
+      `docs/demo-contact-sheet.jpg` (`bc48ea7`, 2026-11-30) is linked from
+      `docs/demo.md` but `MANIFEST.in` shipped only `*.png`/`*.html`, so the
+      sdist went a day without a file its own docs point at, caught only when a
+      script was run by hand. Acceptance: a CI step runs `verify-install.sh` (at
+      least its R5 and R6 sections) and fails the build when the sdist is
+      incomplete or the five places that name the version disagree.
+
 - [HOLD] **10. Persist refused edits, not only landed ones.** The validator's
       refusals die in the caller: `.rein/ops.jsonl` records what landed and what
       was undone, so a refused proposal leaves no trace anywhere. rein's claim is

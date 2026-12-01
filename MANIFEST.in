@@ -2,9 +2,10 @@
 # README points at. `pip install rein-video` takes the wheel, so this matters to
 # packagers and to anyone building from the sdist.
 #
-# The `*.png` / `*.html` lines are load-bearing: `docs/*.md` shows images and
-# links a mockup, so a docs-only include produced an sdist whose README linked
-# `docs/editor.png` to a file the archive did not contain (R5). Every pattern
+# The `*.png` / `*.jpg` / `*.html` lines are load-bearing: `docs/*.md` shows
+# images and links a mockup, so a docs-only include produced an sdist whose
+# README linked `docs/editor.png` to a file the archive did not contain (R5),
+# and P4's `docs/demo-contact-sheet.jpg` repeated it for the jpg. Every pattern
 # here is checked by `scripts/check-sdist-links.py`.
 include LICENSE
 include README.md
@@ -13,4 +14,5 @@ include CONTRIBUTING.md
 include SECURITY.md
 recursive-include docs *.md
 recursive-include docs *.png
+recursive-include docs *.jpg
 recursive-include docs *.html

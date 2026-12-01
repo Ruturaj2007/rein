@@ -238,7 +238,9 @@ that case; the workflow does not (queue 40).
 
 Two things change once Part 4 prints `200`:
 
-- the README's install block can drop the clone and say
-  `pip install "rein-video[index]"` (R9);
+- the README's install note loses its "not on PyPI yet" caveat (R9). The block
+  itself already reads `pip install "rein-video[index]"`, `rein doctor`,
+  `rein demo` — R9 proved the last two from a wheel, so only the sentence that
+  names the local-wheel substitution for line 1 is deleted;
 - `gh variable set PUBLISH_TO_PYPI` must stay `true`, or later tags silently
   produce a GitHub release with no PyPI upload.
