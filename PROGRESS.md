@@ -267,7 +267,7 @@ Folded into the tracks that own the artefact: old item 8
       `env -u REIN_API_KEY -u TOKENHARBOR_API_KEY`. (This item was filed without
       a checkbox; the tick adds it.)
 
-- [ ] **40. The release body falls back to the whole changelog.** The
+- [x] **40. The release body falls back to the whole changelog.** The
       `github-release` job's body step ends in
       `print((match.group(0) if match else text).strip())`, so when the tag's
       version has no `## [x.y.z]` section in `CHANGELOG.md` the release notes
@@ -282,6 +282,21 @@ Folded into the tracks that own the artefact: old item 8
       notes) when the version has no section, so a forgotten `nano CHANGELOG.md`
       in `docs/release.md` Part 3 fails the job instead of publishing history as
       notes.
+      **Closed 2026-12-01:** the body step now prints the missing-section
+      refusal to stderr and `sys.exit(1)`, leaving `release-body.md` empty, so
+      with Actions' `bash -e` the `github-release` job stops before
+      `softprops/action-gh-release`. The refusal names the section and the fix
+      (`docs/release.md`, Part 3, step 2). Verified with the item's own planted
+      case — `## [0.13.1]` renamed to `## [0.13.10]` in a scratch copy, then the
+      step's Python run verbatim: the pre-fix body exits 0 and writes 293 lines
+      starting `# Changelog`, the new one exits 1, prints the refusal and writes
+      0 bytes. `scripts/check-release-workflow.py` gained that case as step 4
+      (renames the heading, requires exit non-zero, the message to name the
+      section, and the body file to be empty) and still exits 0 on the real
+      tree; the step's `head -3` never runs after the refusal. The workflow
+      still parses (`yaml.safe_load`: 5 jobs) and `docs/release.md` Part 3 says
+      what a skipped `nano CHANGELOG.md` now costs. Suite 441 passed,
+      1 skipped, also under `env -u REIN_API_KEY -u TOKENHARBOR_API_KEY`.
 
 - [ ] **41. Re-indexing a take is impossible: any index refresh dies on a UNIQUE
       constraint.** `_write_media` (`src/rein/indexer.py:800`) calls
@@ -787,6 +802,16 @@ Audit runs, newest first: cursor — what was checked, verdict plus evidence.
 ## Log
 
 Newest first. One line per run: date — item — what landed — verification.
+
+- 2026-12-01 11:30 — **item 40** — a tag whose version has no CHANGELOG
+  section now fails the release instead of publishing the whole changelog as
+  its notes. The `github-release` body step exits 1 with a message naming the
+  missing `## [x.y.z]` section (pre-fix: exit 0 and 293 lines starting
+  `# Changelog` on the item's planted `0.13.10` copy; post-fix: exit 1, 0 bytes
+  written). `scripts/check-release-workflow.py` plants that case as step 4 and
+  still passes; workflow parses (5 jobs); `docs/release.md` Part 3 says what a
+  skipped `nano CHANGELOG.md` costs. Suite 441 passed, 1 skipped, same under
+  `env -u REIN_API_KEY -u TOKENHARBOR_API_KEY`.
 
 - 2026-12-01 00:10 — **item 39** — a `clip:` anchor in a source bound is a
   refusal, not a traceback. `source_in`/`source_out` now defer like

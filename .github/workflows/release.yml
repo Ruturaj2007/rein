@@ -147,7 +147,17 @@ jobs:
           tag = sys.argv[1].lstrip("v")
           text = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
           match = re.search(rf"^## \[{re.escape(tag)}\].*?(?=^## \[|\Z)", text, re.S | re.M)
-          print((match.group(0) if match else text).strip())
+          # No section means the notes would silently be the entire changelog,
+          # so refuse the job instead of releasing history as this version's notes.
+          if match is None:
+              print(
+                  f"CHANGELOG.md has no '## [{tag}]' section, so these release notes "
+                  "would be the whole changelog. Add that section (docs/release.md, "
+                  "Part 3, step 2) and move the tag.",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+          print(match.group(0).strip())
           PY
           head -3 release-body.md
       - uses: softprops/action-gh-release@v3

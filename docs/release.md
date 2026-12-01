@@ -110,6 +110,9 @@ python3 scripts/bump-version.py --check      # all five agree, or it exits 1
 #    e.g. "## [0.14.0] — $(date +%F)". Edit CHANGELOG.md by hand; leave a
 #    "## [Unreleased]" heading at the top for the next change.
 nano CHANGELOG.md
+#    Skipping this no longer publishes the whole file as the notes: the release
+#    workflow's body step exits 1 and names the missing section, so the release
+#    stops — move the tag after fixing it (Part 6).
 
 # 3. commit the version bump and the changelog together
 .venv/bin/python -m pytest -q                # green before you commit

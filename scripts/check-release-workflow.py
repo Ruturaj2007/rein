@@ -259,6 +259,27 @@ def main() -> int:
         elif "## [Unreleased]" in body:
             failures.append("release body leaked the [Unreleased] section")
 
+        # 4. the release body, failing direction: a tag whose version has no
+        #    CHANGELOG section must fail the job. Rename the heading, which is
+        #    what a forgotten step 2 of docs/release.md Part 3 leaves behind; the
+        #    old step printed the whole file and released it as the notes.
+        (work / "CHANGELOG.md").write_text(
+            changelog.replace(f"## [{version}]", f"## [{version}0]"), encoding="utf-8")
+        p = run(cl_step, tag, work)
+        show(cl_step, tag, p)
+        written = (work / "release-body.md")
+        size = written.stat().st_size if written.exists() else 0
+        if p.returncode == 0:
+            failures.append(f"release body: a tag with no '## [{version}]' section "
+                            f"exited 0, so the notes would be the whole changelog "
+                            f"({size} bytes written)")
+        elif f"## [{version}]" not in p.stderr:
+            failures.append("release body: the refusal does not name the missing "
+                            "CHANGELOG section")
+        elif size:
+            failures.append(f"release body: the refusal still wrote {size} bytes")
+        (work / "CHANGELOG.md").write_text(changelog, encoding="utf-8")
+
     if failures:
         print("FAILED:")
         for f in failures:

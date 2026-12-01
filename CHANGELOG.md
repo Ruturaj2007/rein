@@ -86,6 +86,12 @@ fix.
   when it is not, instead of passing on the strength of some unrelated cached
   model; and a wheel install says the Node sidecar is "not shipped in the wheel"
   rather than looking merely unconfigured.
+- **A tag whose version had no `CHANGELOG.md` section released the whole
+  changelog as its notes.** The release workflow's body step fell back to the
+  full file, so forgetting step 2 of `docs/release.md` Part 3 published every
+  version's history under the new tag. The step now exits non-zero naming the
+  missing `## [x.y.z]` section, and `scripts/check-release-workflow.py` plants
+  that case so the guard itself is exercised.
 
 ## [0.13.1] — 2026-11-06
 
