@@ -1,0 +1,241 @@
+{
+  "measured_at": "2026-12-02T17:38:44+0530",
+  "work_dir": "/Users/ruturajmahendrakar/.cache/rein-baseline",
+  "host": {
+    "machine": "arm64",
+    "cpu": "Apple M4",
+    "os": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+    "ffmpeg": "ffmpeg version 9.0.1 Copyright (c) 2000-2026 the FFmpeg developers",
+    "python": "3.14.7"
+  },
+  "source": {
+    "video": "testsrc2 960x540@30 libx264",
+    "audio": "speech",
+    "whisper_model": "small.en"
+  },
+  "rows": [
+    {
+      "duration_s": 60,
+      "source": {
+        "path": "/Users/ruturajmahendrakar/.cache/rein-baseline/film-60s/source.mp4",
+        "bytes": 11563924,
+        "probe": {
+          "duration_s": 60.0,
+          "width": 960,
+          "height": 540,
+          "fps": 30.0,
+          "frames": 1800,
+          "vcodec": "h264",
+          "acodec": "aac",
+          "bytes": 11563924
+        }
+      },
+      "index": {
+        "wall_s": 14.486,
+        "status": "built",
+        "internal_s": 14.22,
+        "words": 214,
+        "shots": 1,
+        "silences": 0,
+        "chapters": 1,
+        "beats": 72,
+        "frames": 120
+      },
+      "reindex": {
+        "wall_s": 0.229,
+        "status": "cached",
+        "cached_ids": "source"
+      },
+      "render": {
+        "wall_s": 3.806,
+        "path": "/Users/ruturajmahendrakar/.cache/rein-baseline/film-60s/out.mp4",
+        "bytes": 14601263,
+        "probe": {
+          "duration_s": 60.0,
+          "width": 960,
+          "height": 540,
+          "fps": 30.0,
+          "frames": 1800,
+          "vcodec": "h264",
+          "acodec": "aac",
+          "bytes": 14601263
+        },
+        "look": {
+          "ok": true,
+          "exit": 0,
+          "errors": [],
+          "warnings": [],
+          "loudness": {
+            "input_i": -16.46,
+            "input_tp": -4.53,
+            "input_lra": 1.5,
+            "input_thresh": -26.48
+          },
+          "facts": {
+            "duration": 60.0,
+            "fps": 30.0,
+            "width": 960,
+            "height": 540,
+            "vcodec": "h264",
+            "acodec": "aac",
+            "sample_rate": 48000,
+            "channels": 2,
+            "frames": 1800
+          }
+        }
+      },
+      "index_s_per_min": 14.486,
+      "render_s_per_min": 3.806
+    },
+    {
+      "duration_s": 180,
+      "source": {
+        "path": "/Users/ruturajmahendrakar/.cache/rein-baseline/film-180s/source.mp4",
+        "bytes": 34694247,
+        "probe": {
+          "duration_s": 180.0,
+          "width": 960,
+          "height": 540,
+          "fps": 30.0,
+          "frames": 5400,
+          "vcodec": "h264",
+          "acodec": "aac",
+          "bytes": 34694247
+        }
+      },
+      "index": {
+        "wall_s": 35.141,
+        "status": "built",
+        "internal_s": 34.89,
+        "words": 639,
+        "shots": 1,
+        "silences": 0,
+        "chapters": 1,
+        "beats": 216,
+        "frames": 360
+      },
+      "reindex": {
+        "wall_s": 0.247,
+        "status": "cached",
+        "cached_ids": "source"
+      },
+      "render": {
+        "wall_s": 10.664,
+        "path": "/Users/ruturajmahendrakar/.cache/rein-baseline/film-180s/out.mp4",
+        "bytes": 43807793,
+        "probe": {
+          "duration_s": 180.0,
+          "width": 960,
+          "height": 540,
+          "fps": 30.0,
+          "frames": 5400,
+          "vcodec": "h264",
+          "acodec": "aac",
+          "bytes": 43807793
+        },
+        "look": {
+          "ok": true,
+          "exit": 0,
+          "errors": [],
+          "warnings": [],
+          "loudness": {
+            "input_i": -16.43,
+            "input_tp": -4.46,
+            "input_lra": 1.7,
+            "input_thresh": -26.46
+          },
+          "facts": {
+            "duration": 180.0,
+            "fps": 30.0,
+            "width": 960,
+            "height": 540,
+            "vcodec": "h264",
+            "acodec": "aac",
+            "sample_rate": 48000,
+            "channels": 2,
+            "frames": 5400
+          }
+        }
+      },
+      "index_s_per_min": 11.714,
+      "render_s_per_min": 3.555
+    },
+    {
+      "duration_s": 360,
+      "source": {
+        "path": "/Users/ruturajmahendrakar/.cache/rein-baseline/film-360s/source.mp4",
+        "bytes": 69385222,
+        "probe": {
+          "duration_s": 360.0,
+          "width": 960,
+          "height": 540,
+          "fps": 30.0,
+          "frames": 10800,
+          "vcodec": "h264",
+          "acodec": "aac",
+          "bytes": 69385222
+        }
+      },
+      "index": {
+        "wall_s": 68.314,
+        "status": "built",
+        "internal_s": 68.06,
+        "words": 1283,
+        "shots": 1,
+        "silences": 0,
+        "chapters": 1,
+        "beats": 432,
+        "frames": 720
+      },
+      "reindex": {
+        "wall_s": 0.268,
+        "status": "cached",
+        "cached_ids": "source"
+      },
+      "render": {
+        "wall_s": 21.314,
+        "path": "/Users/ruturajmahendrakar/.cache/rein-baseline/film-360s/out.mp4",
+        "bytes": 87602380,
+        "probe": {
+          "duration_s": 360.0,
+          "width": 960,
+          "height": 540,
+          "fps": 30.0,
+          "frames": 10800,
+          "vcodec": "h264",
+          "acodec": "aac",
+          "bytes": 87602380
+        },
+        "look": {
+          "ok": true,
+          "exit": 0,
+          "errors": [],
+          "warnings": [],
+          "loudness": {
+            "input_i": -16.45,
+            "input_tp": -4.46,
+            "input_lra": 1.7,
+            "input_thresh": -26.48
+          },
+          "facts": {
+            "duration": 360.0,
+            "fps": 30.0,
+            "width": 960,
+            "height": 540,
+            "vcodec": "h264",
+            "acodec": "aac",
+            "sample_rate": 48000,
+            "channels": 2,
+            "frames": 10800
+          }
+        }
+      },
+      "index_s_per_min": 11.386,
+      "render_s_per_min": 3.552
+    }
+  ],
+  "gates": {
+    "passed": true,
+    "problems": []
+  }
+}

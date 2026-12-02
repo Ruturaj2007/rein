@@ -94,12 +94,57 @@ you can point at, not a message), tick it, and log it.
       filed as queue 49 (`rein doctor`'s summary calls whisper "needed to index or
       render" while its own row says optional, and render works without it —
       proved by this run). Suite 441 passed, 1 skipped.
-- [ ] **P6. Baseline cost numbers.** Index time per minute of footage, render
+- [x] **P6. Baseline cost numbers.** Index time per minute of footage, render
       time per minute of output, on a known synthetic project, recorded in
       `docs/index.md` or the report script's output. A long-footage claim without
       a baseline cannot be called fast or slow.
+      **2026-12-02:** `scripts/baseline-cost.py` builds 60/180/360 s films — a
+      macOS `say` speech bed looped under a moving `testsrc2` picture at
+      960x540/30 — then times the whole `rein index --force` pipeline, an
+      unchanged re-index, and `rein render` on each, reducing them to seconds
+      per minute. On an Apple M4 (whisper `small.en`, int8, CPU): index **14.49 /
+      35.14 / 68.31 s → 14.5 / 11.7 / 11.4 s per minute** (4.1x → 5.3x
+      realtime), unchanged re-index **0.23 / 0.25 / 0.27 s**, render **3.81 /
+      10.66 / 21.31 s → 3.8 / 3.6 / 3.6 s per minute** (~16.9x). Every render
+      probes at exactly 60/180/360 s, 960x540, h264/aac with `look --file` clean
+      (0 errors, 0 warnings, −16.5 LUFS); the frame cache holds 120/360/720 tiles
+      (2 x duration) and whisper transcribed the speech (214/639/1,283 word
+      rows). The budget this replaced ("1 h video < 6 min") was ~2x optimistic at
+      the default model — a 60-minute recording indexes in ~11.4 minutes;
+      `REIN_WHISPER_MODEL=base.en` on the same 360 s film gives **30.85 s
+      (5.1 s per minute, ~5.1 min for an hour)**, the old budget met at base.en's
+      accuracy. Artefacts: `docs/baseline-cost.json`,
+      `docs/baseline-cost-base-en.json`, films in `~/.cache/rein-baseline/`;
+      `--self-test` proves all ten gates reject a fabricated bad row, and a
+      doc-vs-JSON cross-check found no mismatch. Suite 442 passed, 1 skipped.
+      The synthetic picture is cut-free, so shot-boundary behaviour is still
+      fixture-only.
 
 ## Log
+
+2026-12-02 P6 — `scripts/baseline-cost.py` + `docs/baseline-cost.json`: the
+measurement a long-footage claim needs before "fast" means anything. Three
+synthetic films (60/180/360 s, `say` speech under moving testsrc2, 960x540/30)
+run through `rein index --force`, an unchanged `rein index`, `rein render` and
+`look --file`, reduced to seconds per minute on an Apple M4 / whisper `small.en`
+int8: index **14.49 / 35.14 / 68.31 s** (**14.5 / 11.7 / 11.4 s per minute**,
+4.1x → 5.3x realtime), unchanged re-index **0.23 / 0.25 / 0.27 s** (sha256
+cache), render **3.81 / 10.66 / 21.31 s** (**3.8 / 3.6 / 3.6 s per minute**,
+~16.9x). Renders probe at exactly the requested duration/resolution with audio
+and `look --file` is clean in all three (0 errors, 0 warnings, −16.5 LUFS);
+frames 120/360/720 = 2 x duration; 214/639/1,283 word rows. The documented
+budget was a guess and is ~2x optimistic at the default model (a 60-minute
+recording indexes in ~11.4 min, not <6), and the model is the lever
+(`base.en`: 30.85 s for 360 s → 5.1 min/hour, render unchanged) — both written
+into `docs/index.md`'s Performance budgets. Gates: a build that reports `cached`,
+0 words, a short frame cache, a flat index curve (<1.5x), a re-index costing half
+a build, or any render probe/`look` failure exits 1; `--self-test` proves each
+gate rejects a fabricated row; the doc table was cross-checked against the JSON
+cell by cell (0 mismatches). Filings: queue 53 (the default model and the budget
+disagree) and 54 (`rein index` has no machine-readable output, so every script
+regexes its human table). Artefacts: `docs/baseline-cost.json`,
+`docs/baseline-cost-base-en.json`, films in `~/.cache/rein-baseline*/`. Suite
+442 passed, 1 skipped.
 
 2026-12-02 P5 — `docs/first-five-minutes.md` + `scripts/first-five-minutes.sh`:
 the install-to-cut path as commands that were run, and as a script that re-runs

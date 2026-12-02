@@ -488,6 +488,33 @@ Folded into the tracks that own the artefact: old item 8
       refuses with a code (the mirror of `CLIP_ANCHOR_SOURCE`), with a test whose
       referenced marker is at a non-zero time. Repair track.
 
+- [ ] **53. The documented index budget and the default whisper model
+      disagree.** `docs/index.md` promised "1 h video < 6 min"; P6 measured
+      **11.4 s of index per minute of footage** with the default `small.en` on an
+      Apple M4 (**68.31 s for 360 s** of synthetic speech, ~5.3x realtime), i.e.
+      ~11.4 minutes for an hour — the guess was ~2x optimistic. The render half
+      is comfortable (**3.6 s per minute of output**, ~16.9x).
+      `REIN_WHISPER_MODEL=base.en` gives **30.85 s for the same 360 s (5.1 s per
+      minute, ~5.1 min/hour)** with the render unchanged, so the lever is ASR
+      (CPU CTranslate2, no Metal path), not the pipeline. Evidence (2026-12-02,
+      P6): `docs/baseline-cost.json`, `docs/baseline-cost-base-en.json`,
+      `scripts/baseline-cost.py --self-test` → 10/10 gates fire. Acceptance:
+      owner decides whether the default stays `small.en` (accuracy) or moves to
+      `base.en` (speed), and either the budget line or the default changes to
+      match. Product decision, not an agent's.
+
+- [ ] **54. `rein index` has no machine-readable output.** `rein index
+      <project.json>` prints a human table (`indexed <id>: <dur>s N words …`,
+      `index: <db> (<elapsed>s)`) and nothing else — no `--json` — so a script
+      that wants the per-media counts has to regex that table, which is exactly
+      what `scripts/baseline-cost.py` does (`_INDEXED`, `_ELAPSED`, `_CACHED`);
+      rewording one line silently breaks the report. `index_project()` already
+      returns the dict; only the CLI path loses it. Evidence (2026-12-02, P6):
+      `_parse_index()` exists solely to re-derive `index_project()`'s return
+      value from stdout. Acceptance: `rein index --json` prints the same summary
+      dict (db, indexed, skipped, elapsed_s). Tooling, not a user-facing feature
+      — small and self-contained.
+
 - [HOLD] **10. Persist refused edits, not only landed ones.** The validator's
       refusals die in the caller: `.rein/ops.jsonl` records what landed and what
       was undone, so a refused proposal leaves no trace anywhere. rein's claim is

@@ -1,0 +1,95 @@
+{
+  "measured_at": "2026-12-02T17:41:21+0530",
+  "work_dir": "/Users/ruturajmahendrakar/.cache/rein-baseline-base-en",
+  "host": {
+    "machine": "arm64",
+    "cpu": "Apple M4",
+    "os": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+    "ffmpeg": "ffmpeg version 9.0.1 Copyright (c) 2000-2026 the FFmpeg developers",
+    "python": "3.14.7"
+  },
+  "source": {
+    "video": "testsrc2 960x540@30 libx264",
+    "audio": "speech",
+    "whisper_model": "base.en"
+  },
+  "rows": [
+    {
+      "duration_s": 360,
+      "source": {
+        "path": "/Users/ruturajmahendrakar/.cache/rein-baseline-base-en/film-360s/source.mp4",
+        "bytes": 69385222,
+        "probe": {
+          "duration_s": 360.0,
+          "width": 960,
+          "height": 540,
+          "fps": 30.0,
+          "frames": 10800,
+          "vcodec": "h264",
+          "acodec": "aac",
+          "bytes": 69385222
+        }
+      },
+      "index": {
+        "wall_s": 30.853,
+        "status": "built",
+        "internal_s": 30.6,
+        "words": 1291,
+        "shots": 1,
+        "silences": 0,
+        "chapters": 1,
+        "beats": 432,
+        "frames": 720
+      },
+      "reindex": {
+        "wall_s": 0.265,
+        "status": "cached",
+        "cached_ids": "source"
+      },
+      "render": {
+        "wall_s": 21.224,
+        "path": "/Users/ruturajmahendrakar/.cache/rein-baseline-base-en/film-360s/out.mp4",
+        "bytes": 87602380,
+        "probe": {
+          "duration_s": 360.0,
+          "width": 960,
+          "height": 540,
+          "fps": 30.0,
+          "frames": 10800,
+          "vcodec": "h264",
+          "acodec": "aac",
+          "bytes": 87602380
+        },
+        "look": {
+          "ok": true,
+          "exit": 0,
+          "errors": [],
+          "warnings": [],
+          "loudness": {
+            "input_i": -16.45,
+            "input_tp": -4.46,
+            "input_lra": 1.7,
+            "input_thresh": -26.48
+          },
+          "facts": {
+            "duration": 360.0,
+            "fps": 30.0,
+            "width": 960,
+            "height": 540,
+            "vcodec": "h264",
+            "acodec": "aac",
+            "sample_rate": 48000,
+            "channels": 2,
+            "frames": 10800
+          }
+        }
+      },
+      "index_s_per_min": 5.142,
+      "render_s_per_min": 3.537
+    }
+  ],
+  "gates": {
+    "passed": true,
+    "problems": []
+  }
+}

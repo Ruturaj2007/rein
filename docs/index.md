@@ -209,8 +209,60 @@ The first run downloads the whisper model (with `small.en`, roughly 460 MB) into
 ## Performance budgets
 
 - query: < 50 ms on the SQLite index — verified in the gate
-- index build: 1 h video < 6 min (whisper small, M-series CPU) — target, not yet measured on long footage
 - filmstrip: < 150 ms from the frame cache — verified at fixture scale
+- index build: **11.4 s per minute of footage** (whisper `small.en`, Apple M4
+  CPU, int8) — measured on a 6-minute film, not a target
+- render: **3.6 s per minute of output** at 960x540/30 — measured
+
+### The baseline (P6, 2026-12-02)
+
+`scripts/baseline-cost.py` builds three synthetic films — 60 s, 180 s and 360 s
+of a macOS `say` speech bed looped under a moving `testsrc2` picture at
+960x540/30 h264/aac — then times the whole `rein index --force` pipeline, an
+unchanged re-index, and `rein render` on each, and reduces them to seconds per
+minute. Speech rather than a tone on purpose: whisper's cost on speech is the
+number that matters, and a sine bed also makes it hallucinate words. (The
+`--audio tone` fallback is for machines without `say` and is not comparable: on
+the same 20 s film a 440 Hz tone indexed in 14.68 s, 1.4x realtime, against 6.00 s
+for speech — whisper loops over a tone that has no words to say.)
+
+| footage | index (force) | per min | unchanged re-index | render | per min |
+|---|---|---|---|---|---|
+| 60 s | 14.49 s (4.1x realtime) | 14.5 s | 0.23 s | 3.81 s (15.8x) | 3.8 s |
+| 180 s | 35.14 s (5.1x realtime) | 11.7 s | 0.25 s | 10.66 s (16.9x) | 3.6 s |
+| 360 s | 68.31 s (5.3x realtime) | 11.4 s | 0.27 s | 21.31 s (16.9x) | 3.6 s |
+
+Per-minute cost falls with length because the fixed overhead (interpreter start,
+whisper model load) is amortised: the 6-minute film is the figure to quote, and
+it is **11.4 s of index per minute of footage (~5.3x realtime)** and
+**3.6 s of render per minute of output (~17x)**. Every render probed at exactly
+the requested duration and resolution with an audio stream, and `look --file`
+passed with 0 errors and 0 warnings (mix −16.5 LUFS). The frame cache is
+populated at 2 x duration (720 tiles for 360 s), whisper transcribed the speech
+(214 / 639 / 1,283 word rows), and an unchanged re-index answers in ~0.25 s —
+the sha256 cache path. Full measurements: `docs/baseline-cost.json`; films stay
+in `~/.cache/rein-baseline/`.
+
+Gates, so the numbers cannot be a stale cache or a skipped stage:
+`scripts/baseline-cost.py` exits 1 if a build reports `cached`, if the word
+count is zero, if the frame cache is short of 2 x duration, if the index curve is
+flat (< 1.5x from the shortest to the longest film), if an unchanged re-index
+costs half a build or more, or if any render fails its probe or `look --file`.
+`--self-test` feeds a fabricated bad row to each gate and exits 0 only when all
+of them fire. The synthetic picture is cut-free (scene detection runs and finds
+the one shot), so shot-boundary behaviour is exercised by the fixtures, not
+here.
+
+What the baseline changes: the budget line this section used to carry was
+"1 h video < 6 min (whisper small, M-series CPU)", a guess. At 11.4 s per minute
+a 60-minute recording indexes in **~11.4 minutes**, so the guess was about 2x
+optimistic on this machine — almost all of it ASR, since `faster-whisper` runs on
+CPU through CTranslate2 with no Metal path. The model is the lever:
+`REIN_WHISPER_MODEL=base.en` on the same 360 s film indexes in **30.85 s
+(11.7x realtime, 5.1 s per minute)**, i.e. a 60-minute recording in ~5.1 minutes,
+with the render unchanged at 3.5 s per minute. That is the old budget met — at
+base.en's accuracy. See `docs/baseline-cost-base-en.json`; reproduce with
+`REIN_WHISPER_MODEL=base.en .venv/bin/python scripts/baseline-cost.py --durations 360`.
 
 ## Evaluation gate
 
@@ -245,7 +297,10 @@ Metrics per run (hit@1, ID validity rate, tokens per query) are not recorded yet
 
 - Caption provider default and cost cap (local VLM vs API)
 - Whether `.rein/` should move to a user cache dir, so media shared across projects is indexed once
-- Long-footage index time and whisper hallucination on non-speech audio (sine/music produced stray words in the demo)
+- Whisper on non-speech audio: sine/music produced stray words in the demo, so
+  the hallucination question is open and the baseline deliberately uses speech.
+  Index time is no longer open — see Performance budgets — but the baseline is
+  synthetic; real footage is still B3 in `PROGRESS.md`.
 
 ## Deviations from the first draft
 
