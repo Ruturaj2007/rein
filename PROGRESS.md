@@ -449,20 +449,30 @@ Folded into the tracks that own the artefact: old item 8
       summary names only genuinely render-blocking entries (whisper is not one),
       and a test asserts `rein doctor` does not call whisper render-necessary.
 
-- [ ] **50. The README says the repository is private; it is public.** R9
+- [x] **50. The README says the repository is private; it is public.** R9
       (`4b47b94`) added "(and this repository is private)" to the install
       section, README line 29. Evidence (2026-12-02, verifier):
       `gh repo view Ruturaj2007/rein --json visibility` → `PUBLIC`. The Blocked
       table's B1 row ("Make the repository public") is stale by the same
       measure. Acceptance: the sentence matches visibility (drop the clause);
       the owner updates B1.
+      **Closed 2026-12-02 (docs, D1 follow-up):** the parenthetical is gone and
+      the sentence now reads "not on PyPI yet, so the first line is the built
+      wheel", verified against `gh repo view … --json visibility` → `PUBLIC
+      private=false` and `curl https://pypi.org/pypi/rein-video/json` → 404. B1
+      is still the owner's to delete.
 
-- [ ] **51. README is 64 lines; D1's budget is 60.** R10 (`58b41fd`) grew it
+- [x] **51. README is 64 lines; D1's budget is 60.** R10 (`58b41fd`) grew it
       from 60 to 64 with the graphics-lane paragraph. D1 (`docs/stranger-docs.md`
       line 13) says "60 lines maximum", and D6 had reflowed to exactly 60.
       Evidence: `wc -l README.md` → 64 at HEAD, 60 at `edbf79e`. Acceptance:
       `wc -l README.md` ≤ 60 (move the graphics-lane detail to `docs/`), or the
       owner amends the D1 budget in writing.
+      **Closed 2026-12-02 (docs, D1 follow-up):** the four-line sidecar
+      how-to collapsed into one sentence that names `rein doctor`'s `sidecar`
+      row (the wheel prints "clone the repository, npm install in its graphics/
+      folder, set REIN_GRAPHICS_DIR"), and the setup steps stay in
+      `docs/design.md` § install. `wc -l README.md` → 59.
 
 - [ ] **52. A `marker:` anchor in a source bound silently reads a timeline frame
       as a source frame.** `_base_frames` (`src/rein/resolver.py`) returns

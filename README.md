@@ -19,26 +19,21 @@ rein demo                # synthetic clips, an edit and a render, no network
 ```
 
 `[index]` brings faster-whisper, which `rein index` and captions need; everything
-else works without it. One lane is deliberately not in the wheel: titles and lower
-thirds render through a Remotion sidecar, a Node project inside the repository.
-`rein graphic` records the clip and `rein render` then refuses with a hint — to
-render it, clone the repo, run `npm install` in its `graphics/` folder and set
-`REIN_GRAPHICS_DIR` to that folder (or install from the source).
+else works without it. Titles and lower thirds need a Remotion sidecar that is not
+in the wheel: `rein doctor`'s `sidecar` row says what to do instead.
 
-**`rein-video` is not on PyPI yet** (and this repository is
-private), so today line 1 is the built wheel — `python -m build && pip install
-dist/*.whl` (append `[index]` for the extra's dependencies) — and it becomes
-`pip install "rein-video[index]"` the day it publishes; [R9](docs/release-checklist.md)
-proves the other two lines verbatim from that wheel.
-Developing rein itself is a different path: clone, then `python3 -m venv .venv &&
-.venv/bin/pip install -e ".[dev]"`.
+**`rein-video` is not on PyPI yet**, so the first line is the built wheel —
+`python -m build && pip install dist/*.whl` (append `[index]` for the extra's
+dependencies) — and `pip install "rein-video[index]"` becomes the install the day
+it publishes; [R9](docs/release-checklist.md) proves the other two lines verbatim
+from that wheel. Working on rein itself: clone, then
+`python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"`.
 
 ## Cut something
 
-`rein demo` above writes `rein-demo/project.json` and `rein-demo/out.mp4` —
-synthetic clips, an edit and a render, in about a second. Your own files: the
-first cut is laid end to end, one undoable import per file, and the render is
-checked against the picture it wrote, not the exit code:
+`rein demo` above writes `rein-demo/project.json` and `rein-demo/out.mp4`, in about
+a second. Your own files: the first cut is laid end to end, one undoable import
+per file, and the render is checked against the picture it wrote, not the exit code:
 
 ```sh
 rein new film --media take-a.mp4 take-b.mp4 --size 1920x1080

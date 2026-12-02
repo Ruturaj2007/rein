@@ -95,6 +95,11 @@ the *prose around them* and links to those, never re-states them.
 
 One dated line per run: step, the page, and the commands in it that were executed.
 
+> **Queue state (2026-12-02): empty.** D1–D6 are closed and this file has no
+> unchecked step. The docs track does not invent its own pages — the weekly
+> review refills this queue. Until then a docs run takes only a filed defect
+> against a page this file already owns (like queue 50/51 below).
+
 2026-11-28 D1 — `README.md`, 221 lines down to 59: one sentence, the install
 block, `rein demo`, `new`/`render`/`look` on your own footage, one screenshot,
 and links to `docs/` for everything else. Every command in it was run, from a
@@ -213,3 +218,23 @@ was run in that order; the only extra page claim is that `--no-browser` may be
 dropped, which is `preview.py`'s own flag. `rein graphic --list` without a
 project exits 2 demanding one, filed as queue 47. Suite green both ways:
 441 passed, 1 skipped. README still 60 lines; no code changed.
+
+2026-12-02 D1 follow-up — `README.md`, queues 50 and 51, the two defects the
+verifier filed against D1's own page. (1) The install section said the repository
+was private; `gh repo view Ruturaj2007/rein --json visibility,isPrivate` →
+`PUBLIC private=false`, so the clause is gone. (2) The page had grown to 64 lines
+after R10; the five-line Remotion-sidecar how-to became one sentence naming
+`rein doctor`'s `sidecar` row, and `wc -l README.md` → 59. Every claim in the new
+text was executed first, from a wheel built out of the checkout: `.venv/bin/python
+-m build` (0, `rein_video-0.13.1-py3-none-any.whl` + sdist), `python -m venv` from
+the project interpreter and `pip install dist/*.whl` (0), then from that venv
+`rein --version` → 0.13.1, `rein doctor` → `sidecar  not shipped in the wheel
+clone the repository, npm install in its graphics/ folder, set REIN_GRAPHICS_DIR`
+plus `whisper not installed (optional index extra)`, exit 0; `rein demo` → 5.000 s,
+412,658 B and `rein look --file` → `OK (2 warnings)` (the known BLACK_SPAN +
+FROZEN_SPAN in queue 19); `rein new film --media take.mp4 --size 960x540`,
+`rein render` → 4.000 s / 120 frames, `rein look --file` → `OK`. PyPI is still
+`curl … pypi.org/pypi/rein-video/json` → 404, so "not on PyPI yet" stays. The
+Blocked table's B1 ("make the repository public") is stale and is the owner's to
+delete. Suite green both ways: 442 passed, 1 skipped, also under `env -u
+REIN_API_KEY -u TOKENHARBOR_API_KEY`. README 59 lines, no code changed.
