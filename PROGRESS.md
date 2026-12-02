@@ -515,6 +515,23 @@ Folded into the tracks that own the artefact: old item 8
       dict (db, indexed, skipped, elapsed_s). Tooling, not a user-facing feature
       — small and self-contained.
 
+- [x] **55. `docs/troubleshooting.md` had no row for the code queue 39 added.**
+      D3's charter is one row per refusal code; `CLIP_ANCHOR_SOURCE` (landed
+      2026-12-02 11:30, `00ec786`) refuses a `clip:` anchor in a source bound,
+      and the Anchors table stopped at `SOURCE_ANCHOR_POSITION`, so a stranger
+      who hits the refusal has a code and no sentence. Evidence (2026-12-02,
+      docs 2): `rein validate` on a 4 s / 960×540 two-clip project with
+      `source_out: "clip:take-b.end"` printed
+      `[ERROR CLIP_ANCHOR_SOURCE] tracks[v1].clips[take].source_out: clip anchor
+      'clip:take-b.end' is another clip's timeline position, so it cannot bound
+      a clip's source` + hint, exit 1; the same anchor as `take`'s
+      `timeline_start` validated `OK` (`rein inspect`: take-b 0–3 s, take
+      3–7 s). Acceptance: the row exists, with the timeline/source distinction
+      the runs show. Docs track, prose only.
+      **Closed 2026-12-02 (docs 2):** one row added after
+      `SOURCE_ANCHOR_POSITION` — what the code means, why a clip anchor cannot
+      bound a source, and which forms to use instead. No code changed.
+
 - [HOLD] **10. Persist refused edits, not only landed ones.** The validator's
       refusals die in the caller: `.rein/ops.jsonl` records what landed and what
       was undone, so a refused proposal leaves no trace anywhere. rein's claim is

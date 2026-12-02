@@ -238,3 +238,20 @@ FROZEN_SPAN in queue 19); `rein new film --media take.mp4 --size 960x540`,
 Blocked table's B1 ("make the repository public") is stale and is the owner's to
 delete. Suite green both ways: 442 passed, 1 skipped, also under `env -u
 REIN_API_KEY -u TOKENHARBOR_API_KEY`. README 59 lines, no code changed.
+
+2026-12-02 D3 follow-up — `docs/troubleshooting.md`, queue 55: the Anchors table
+gains `CLIP_ANCHOR_SOURCE`, the code queue 39's fix (`00ec786`, 11:30 today)
+added when it stopped a `clip:` anchor from being read as a source frame. D3's
+charter is one row per refusal code and the table ended at
+`SOURCE_ANCHOR_POSITION`. Run first, on a 4 s / 960×540 `testsrc2`+sine take and
+a 3 s second take: `rein new /tmp/d7/film --media take.mp4 take-b.mp4 --size
+960x540` (exit 0, `first cut: 2 clip(s)`), `rein validate` → `OK`; a copy with
+`take.source_out: "clip:take-b.end"` → `[ERROR CLIP_ANCHOR_SOURCE] ... clip
+anchor 'clip:take-b.end' is another clip's timeline position, so it cannot bound
+a clip's source` + hint, exit 1; the same anchor as `take.timeline_start` (with
+take-b at `0s`) → `OK`, `rein inspect` → take-b 0.000–3.000 s, take 3.000–7.000 s.
+Two adjacent claims re-checked while there: `timeline_start: "marker:nope"` →
+`UNKNOWN_MARKER` + hint, exit 1; `rein place --track v1 --clip take` →
+`LAYOUT_ON_BASE` (the page's "place only works on an overlay track"),
+`rein graphic film/project.json --list` prints `title`/`lower-third` and their
+props (the page's example form). No code changed; suite green both ways.

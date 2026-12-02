@@ -109,6 +109,7 @@ then `rein place ... --track v2 --clip <id>`.
 | `ANCHOR_NO_MEDIA`, `ANCHOR_AUTO` | A source anchor that names no media, or `auto` where it cannot resolve. | Source anchors address the clip's own media. |
 | `SOURCE_ANCHOR_MEDIA` | `word:take-a:3.start` on a clip whose media is `take-b`. | Anchor the media the clip plays. |
 | `SOURCE_ANCHOR_POSITION` | `word:a:12.end` before `.start`, or an anchor that resolves backwards. | Use `.start` then `.end`. |
+| `CLIP_ANCHOR_SOURCE` | A `clip:id.start`/`.end` anchor used as `source_in`/`source_out`. A clip anchor is a *timeline* position; a source bound is a frame of the clip's own media, so the two are different clocks. | Keep `clip:` for `timeline_start`. Source bounds take `media.start`/`media.end`, seconds, or a `word:`/`shot:`/`beat:` anchor. |
 | `UNKNOWN_MARKER` | `timeline_start: "marker:drop"` with no such marker. | Define it in `project.markers`. |
 | `MARKER_REF` | A marker's own `at` points at another marker, a clip or media. | Markers are absolute time only (`"12.5s"`). |
 | `SOURCE_OUT_OF_BOUNDS` | The source range runs past the media's duration. | `media.start`/`media.end`, or clamp. |
