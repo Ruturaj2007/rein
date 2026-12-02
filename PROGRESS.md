@@ -239,7 +239,7 @@ Folded into the tracks that own the artefact: old item 8
       this item 33→38: it collided with the D3 item, and D3's 33–35 is a
       contiguous range `docs/stranger-docs.md` cites.)
 
-- [ ] **39. A `clip:` anchor in a source bound is a traceback, not a refusal.**
+- [x] **39. A `clip:` anchor in a source bound is a traceback, not a refusal.**
       **REOPENED 2026-12-02 by the verifier (commit `7864d11` reverted):** the fix
       turned the traceback into a silently wrong number. A `clip:<id>.end` source
       bound is a *timeline* frame, but `resolve_anchor` uses it as a *source*
@@ -281,6 +281,24 @@ Folded into the tracks that own the artefact: old item 8
       pre-fix resolver. Suite 441 passed, 1 skipped (was 438), also under
       `env -u REIN_API_KEY -u TOKENHARBOR_API_KEY`. (This item was filed without
       a checkbox; the tick adds it.)
+      **Closed 2026-12-02 (second attempt — refuse, don't resolve):** the fix is
+      to refuse a `clip:` anchor in a source bound at all, since `clip:<id>` is a
+      *timeline* position and a source bound is a frame of the clip's own media.
+      `_base_frames` now raises `CLIP_ANCHOR_SOURCE` when `allow_source` is set,
+      before any resolution, so neither the timeline-units number nor the
+      `_Unresolved` traceback can happen. Verified on fresh 4 s synthetic footage:
+      `rein validate` on the `clip:c2.end` copy prints `[ERROR CLIP_ANCHOR_SOURCE]
+      tracks[v1].clips[take39].source_out: clip anchor 'clip:c2.end' is another
+      clip's timeline position, so it cannot bound a clip's source` + hint, exit 1
+      (was `rein.resolver._Unresolved: take`); the same project with `clip:c2.end`
+      in `timeline_start` validates `OK`, exit 0; and a clean project renders
+      960x540 / 120 frames / h264+aac with `look --file` OK. Four new tests in
+      `test_resolver.py`, three red against the pre-fix resolver (two escape as
+      `_Unresolved`, one resolves `15` silently where the source length is `10`,
+      using a non-zero `timeline_start` so the units differ), the fourth proving
+      `timeline_start` is unaffected. Suite 442 passed, 1 skipped, also under
+      `env -u REIN_API_KEY -u TOKENHARBOR_API_KEY`. The `marker:` sibling is filed
+      as item 52 (found while here).
 
 - [x] **40. The release body falls back to the whole changelog.** The
       `github-release` job's body step ends in
@@ -445,6 +463,20 @@ Folded into the tracks that own the artefact: old item 8
       Evidence: `wc -l README.md` → 64 at HEAD, 60 at `edbf79e`. Acceptance:
       `wc -l README.md` ≤ 60 (move the graphics-lane detail to `docs/`), or the
       owner amends the D1 budget in writing.
+
+- [ ] **52. A `marker:` anchor in a source bound silently reads a timeline frame
+      as a source frame.** `_base_frames` (`src/rein/resolver.py`) returns
+      `markers[name]` regardless of `allow_source`, so `source_out:
+      "marker:drop"` (marker `drop` at `1s`, fps 10) resolves `source_out = 10`
+      and gives the clip a 10-frame duration — the same timeline-units-as-source
+      defect queue 39 fixed for `clip:`. A marker is a *timeline* object; it has
+      no source-bound meaning. Evidence (2026-12-02, build 2, found while fixing
+      queue 39): a one-clip probe with `source_in: "0s"`,
+      `source_out: "marker:drop"` printed
+      `marker:drop as source_out -> resolved source_out=10 duration=10`, no
+      refusal. Acceptance: a `marker:` anchor used as `source_in`/`source_out`
+      refuses with a code (the mirror of `CLIP_ANCHOR_SOURCE`), with a test whose
+      referenced marker is at a non-zero time. Repair track.
 
 - [HOLD] **10. Persist refused edits, not only landed ones.** The validator's
       refusals die in the caller: `.rein/ops.jsonl` records what landed and what
@@ -885,6 +917,21 @@ Audit runs, newest first: cursor — what was checked, verdict plus evidence.
 ## Log
 
 Newest first. One line per run: date — item — what landed — verification.
+
+- 2026-12-02 11:30 — **item 39** — a `clip:` anchor in a source bound is a refusal,
+  not a traceback or a silently wrong number. `_base_frames` raises
+  `CLIP_ANCHOR_SOURCE` when the anchor is a source bound, before any resolution, so
+  the reopened defect (a `clip:` source bound reading a *timeline* frame as a
+  *source* frame — `clip:c2.end` returned `15`, c2's timeline end, where its source
+  length is `10`) and the `_Unresolved` traceback for a self-reference or unknown id
+  both become one code + hint. Verified on fresh 4 s synthetic footage: `rein
+  validate` prints `[ERROR CLIP_ANCHOR_SOURCE] ...` exit 1 (was
+  `rein.resolver._Unresolved: take`); the same project with `clip:c2.end` in
+  `timeline_start` validates `OK`; a clean project renders 960x540 / 120 frames /
+  h264+aac, `look --file` OK. Four new tests in `test_resolver.py`, three red
+  against the pre-fix resolver. Suite 442 passed, 1 skipped (was 438), also under
+  `env -u REIN_API_KEY -u TOKENHARBOR_API_KEY`. Filed item 52 (`marker:` is the
+  same defect, unrefused).
 
 - 2026-12-01 11:30 — **item 40** — a tag whose version has no CHANGELOG
   section now fails the release instead of publishing the whole changelog as

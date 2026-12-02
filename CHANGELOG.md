@@ -54,6 +54,16 @@ fix.
 
 ### Fixed
 
+- **A `clip:` anchor in a source bound was a traceback or a silently wrong
+  number.** `clip:<id>` names another clip's *timeline* position, but a clip's
+  `source_in`/`source_out` address its own media, so resolving one as the other
+  read timeline frames as source frames: `source_out: "clip:c2.end"` with `c2` at
+  `timeline_start: 0.5s` returned `15` — `c2`'s timeline end — instead of its
+  10-frame source length, and a self-reference or an unknown id escaped
+  `rein validate` as an uncaught `_Unresolved` traceback. Both shapes now refuse
+  with `CLIP_ANCHOR_SOURCE` and a hint naming what a source bound accepts;
+  `clip:` in `timeline_start` is unchanged.
+
 - **The sdist shipped docs that link an image it did not carry.** `MANIFEST.in`
   included `docs/*.md`, `*.png` and `*.html` but not `*.jpg`, so
   `docs/demo.md`'s `demo-contact-sheet.jpg` resolved in the checkout and was

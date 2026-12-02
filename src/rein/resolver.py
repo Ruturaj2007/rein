@@ -149,6 +149,20 @@ def _base_frames(
     m = _CLIP_REF.match(raw)
     if m:
         clip_id, edge = m.group(1), m.group(2)
+        if allow_source:
+            # A `clip:` anchor is another clip's *timeline* position; a source
+            # bound is a frame of the clip's own media. Resolving one as the
+            # other silently uses timeline units as source units (the reopened
+            # queue 39 defect), so refuse it the way a source anchor in a
+            # timeline position is refused.
+            raise ResolveError(
+                "CLIP_ANCHOR_SOURCE",
+                path,
+                f"clip anchor {raw!r} is another clip's timeline position, "
+                "so it cannot bound a clip's source",
+                "source bounds address the media: use seconds, 'media.start'/'media.end', "
+                "or a 'word:'/'shot:'/'beat:' source anchor",
+            )
         if clip_id not in clip_ranges:
             raise _Unresolved(clip_id)
         start, end = clip_ranges[clip_id]

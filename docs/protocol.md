@@ -53,8 +53,11 @@ anchors, never arithmetic it did itself.
 
 Source anchors (`word:`, `shot:`, `beat:`) address *media*, so they are valid only
 as a clip's `source_in` / `source_out`. A source anchor in `timeline_start` is
-refused with `SOURCE_ANCHOR_POSITION`. An anchor the index cannot resolve is
-refused with `ANCHOR_NO_INDEX` — never rounded to somewhere nearby.
+refused with `SOURCE_ANCHOR_POSITION`. Conversely, `clip:<id>` names a *timeline*
+position, so a `clip:` anchor used as a `source_in` / `source_out` is refused with
+`CLIP_ANCHOR_SOURCE` rather than read as a source frame. An anchor the index
+cannot resolve is refused with `ANCHOR_NO_INDEX` — never rounded to somewhere
+nearby.
 
 ## 4. The clip
 
